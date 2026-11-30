@@ -156,6 +156,11 @@ async def scenario_gemini():
     await wait_for(lambda: FakePlayer.played_bytes > 0, 5, "audio")
     await wait_for(lambda: a.state == A.SLEEPING, 10, "sleep")
     print("  ✓ interrupted + turn complete + sleep")
+    tr = next(m for m in mock.received if "toolResponse" in m)["toolResponse"]["functionResponses"][0]
+    assert "result" in tr["response"], tr
+    await a.say("Testing one two")
+    await wait_for(lambda: any("text" in m.get("realtimeInput", {}) for m in mock.received), 3, "text input")
+    print("  ✓ tool result wrapped as {result}, text sent via realtimeInput.text")
     assert "likes espresso" in a.build_instructions()
     await a.stop()
     mock.server.close()

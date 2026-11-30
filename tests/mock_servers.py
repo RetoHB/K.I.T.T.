@@ -103,6 +103,9 @@ class MockGemini:
             if "setup" in msg:
                 await send({"setupComplete": {}})
             elif "realtimeInput" in msg:
+                if "text" in msg["realtimeInput"]:
+                    self.received.append(msg)
+                    continue
                 self.audio_chunks += 1
                 assert msg["realtimeInput"]["audio"]["mimeType"] == "audio/pcm;rate=16000"
                 if self.audio_chunks == 6 and not self.turn_started:

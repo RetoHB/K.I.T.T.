@@ -18,7 +18,7 @@ USB microphone, USB speaker, [voicebox PCB](voicebox_pcb)). Everything else is n
 ```
  USB mic ─► PipeWire echo-cancel ─► 16 kHz ─┬─► openWakeWord "Hey KITT" (local, always on)
                                            └─► (after wake) ──► Realtime API (WebSocket) ──┐
-                                                                 OpenAI gpt-realtime-2 or   │
+                                                                 OpenAI gpt-realtime-2.1 or │
                                                                  Gemini 3.8 Live            │
  USB speaker ◄── mixer (voice + sound fx) ◄── 24 kHz speech ◄───────────────────────────────┘
        │
@@ -66,7 +66,7 @@ USB microphone, USB speaker, [voicebox PCB](voicebox_pcb)). Everything else is n
 4. Say **“Hey KITT”**.
 
 ### API keys & cost (estimates; check the providers' pricing pages)
-* **OpenAI** (platform.openai.com → API keys, prepaid credit): `gpt-realtime-2` is listed at $32 per
+* **OpenAI** (platform.openai.com → API keys, prepaid credit): `gpt-realtime-2` (the default `gpt-realtime-2.1` is its successor) is listed at $32 per
   1M audio input tokens and $64 per 1M audio output tokens. Expect very roughly a few cents to
   ~10 cents per minute of actual conversation.
 * **Google Gemini** (aistudio.google.com → Get API key): Gemini 3.8 Live is listed at about $0.005/min

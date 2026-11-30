@@ -149,6 +149,8 @@ class OpenAIRealtime(Provider):
             self.responding = False
             resp = ev.get("response", {})
             calls = [o for o in resp.get("output", []) if o.get("type") == "function_call"]
+            if resp.get("status") == "cancelled":
+                calls = []  # interrupted by the user (server VAD) – don't act on half-made decisions
             if resp.get("status") == "failed":
                 err = (resp.get("status_details") or {}).get("error") or {}
                 self.events.on_error(err.get("message") or "response failed", False)

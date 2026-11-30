@@ -120,8 +120,9 @@ class GeminiLive(Provider):
                                                       "mimeType": "audio/pcm;rate=16000"}}})
 
     async def send_text(self, text: str, respond: bool = True) -> None:
-        await self._send({"clientContent": {"turns": [{"role": "user", "parts": [{"text": text}]}],
-                                            "turnComplete": respond}})
+        # realtimeInput.text is the Live API's way to inject text into the conversation
+        # (clientContent would interrupt any ongoing generation).
+        await self._send({"realtimeInput": {"text": text}})
 
     async def cancel_response(self, played_ms: int | None = None) -> None:
         # The Live API has no explicit cancel; drop the rest of this turn's audio.
@@ -242,5 +243,5 @@ class GeminiLive(Provider):
         responses = []
         for c, res in zip(calls, results):
             responses.append({"id": c.get("id"), "name": c["name"],
-                              "response": res if isinstance(res, dict) else {"result": res}})
+                              "response": res if isinstance(res, dict) and set(res) == {"error"} else {"result": res}})
         await self._send({"toolResponse": {"functionResponses": responses}})

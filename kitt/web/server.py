@@ -164,7 +164,7 @@ class WebUI:
     async def options(self, request):
         return web.json_response({
             "openai_voices": OPENAI_VOICES, "gemini_voices": GEMINI_VOICES,
-            "openai_models": ["gpt-realtime-2", "gpt-realtime", "gpt-realtime-mini"],
+            "openai_models": ["gpt-realtime-2.1", "gpt-realtime-2", "gpt-realtime", "gpt-realtime-mini"],
             "gemini_models": ["gemini-3.8-live", "gemini-3.8-live-extended-thinking",
                               "gemini-live-2.5-flash-native-audio"],
             "wakewords": available_models(DATA_DIR / "models"),

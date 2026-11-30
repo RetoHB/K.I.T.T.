@@ -39,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
     "provider": "openai",  # "openai" | "gemini"
     "openai": {
         "api_key": "",
-        "model": "gpt-realtime-2",
+        "model": "gpt-realtime-2.1",
         "voice": "cedar",
         "reasoning_effort": "",  # "", minimal, low, medium, high, xhigh  ("" = API default)
         "vad_eagerness": "auto",  # semantic VAD: low | medium | high | auto
