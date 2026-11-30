@@ -1,94 +1,115 @@
-# Interactive AI based K.I.T.T. with Voicebox
+# K.I.T.T. voicebox v2 – realtime voice assistant
 
 ![K.I.T.T. with voicebox](./voicebox_pcb/KITT_with_voicebox.png)
 
-*Attribution and Acknowledgment:* many thanks to DevMiser for his awesome [DaVinci project](https://github.com/DevMiser/DaVinci)! He laid the foundation for this K.I.T.T project and made it possible in the first place!
+A complete rewrite of the voicebox software. The hardware stays the same (Raspberry Pi 4,
+USB microphone, USB speaker, [voicebox PCB](voicebox_pcb)). Everything else is new:
 
-This interactive AI based K.I.T.T is a python program that utilizes Picovoice Porcupine (and PyAudio) to detect a wake word; Picovoice Cobra voice activity detection to determine when the user begins and finishes speaking their query; Picovoice Leopard to convert the spoken query to text; OpenAI ChatGPT as the artificial intelligence that responds to the query; Amazon Polly text to speech to convert the response into a natural-sounding human voice; and PyAudio to play the audio. At the same time the voice output is displayed on the voicebox VU meter. The voicebox is attached to the Pi 4 via I2C bus.
+| v1 (2024) | v2 |
+|---|---|
+| Porcupine wake word → Cobra VAD → Leopard STT → ChatGPT → Polly TTS (one request per sentence) | One **realtime speech-to-speech** connection: hears, thinks and speaks in one step |
+| 3 accounts (OpenAI, Picovoice, AWS) + `keys.py` + `aws configure` over SSH | **1 API key**, entered in a **web interface** |
+| Picovoice free tier was shut down on 30 June 2026 | Local open-source wake word ([openWakeWord](https://github.com/dscripka/openWakeWord)), no account |
+| Strict question → answer, 15 s limit | Fluent dialogue, follow-up questions without the wake word, **interrupt KITT** any time |
+| Started from `.bashrc` | systemd service, Wi‑Fi setup hotspot, headless updates |
 
-Parts required:
-- Raspberry Pi 4 – This needs to be a Raspberry Pi 4, so that you can run the 64-bit operating system. Earlier versions of Raspberry Pis are likely to throw memory errors while running this program. Raspberry Pi’s newest OS (Bookworm) released on December 5, 2023, does not work well with this installation. ***For best results, use a Raspberry Pi 4 (not a Raspberry Pi 5) and use the legacy 64-bit OS.*** The 2 GB RAM model is sufficient: https://www.adafruit.com/product/4292
-- microSD card, minimum 16GB seems to be a good choice: https://www.adafruit.com/product/2693
-- Power Supply – 5V power supply. I recommend the official Raspberry Pi power supply: https://www.adafruit.com/product/4298
-- USB Microphone – for talking to K.I.T.T. Any USB mic should work, and this inexpensive one is sufficient: https://www.adafruit.com/product/3367
-- USB speaker – for K.I.T.T. to talk back to you. I used this one: https://www.adafruit.com/product/3369
-- my [voicebox PCB](voicebox_pcb). I may have some unpoplutaed boards left... contact me
-- some nice housing, to be designed...
+## Concept
 
-## Creating required API keys
-### Create an OpenAI Account and create a secret key
-- Create an account on https://openai.com
-- Sign in and click on your personal icon in the upper right-corner and then click on "View API keys". Click on "Create new secret key" and copy the key for later use.
-
-I think you need to make sure to have a positive credit balance in your account. I do not remember if you get a free amount to start with when opening an account.
-
-### Create Picovoice Account and create access key
-- Create a free account on https://picovoice.ai
-- Sign in and copy your AccessKey for later use
-
-### Create AWS IAM account and obtain AWS access key and secret access key
-This is the trickiest step...
-- Create a free AWS account on https://aws.amazon.com/free/
-- Go to the IAM dashboard under https://console.aws.amazon.com/iamv2
-- Select "User groups" from the menu on the left side, then click "Create group" in the upper right corner.
-- As group name enter "Polly".
-- Under "Attach permission policies - Optional" search for "Polly" and select "AmazonPollyFullAccess".
-- Then select "Users" from the menu on the left side and click "Add users" in the upper right corner.
-- Type "Polly_User" and click next.
-- Under Permission options select "Add user to group" and check the box next to "Polly" under "User groups". Click next.
-- Click "Create User" and then "View User".
-- In the tab "Security credentials" click "Create access key". Select "Command Line Interface (CLI), tick the box at the bottom and click "Create access key".
-- On the next page copy both "Access key" and "Secret access key" for later use.
-
-## Install required software on Raspberry Pi
-Edit the bashrc file with `sudo nano ~/.bashrc`  
-At the bottom add:
 ```
-# sets a location where the Raspberry Pi OS and Python can look for
-# executable/configuration files
-export PATH="$HOME/.local/bin:$PATH"
+ USB mic ─► PipeWire echo-cancel ─► 16 kHz ─┬─► openWakeWord "Hey KITT" (local, always on)
+                                           └─► (after wake) ──► Realtime API (WebSocket) ──┐
+                                                                 OpenAI gpt-realtime-2 or   │
+                                                                 Gemini 3.8 Live            │
+ USB speaker ◄── mixer (voice + sound fx) ◄── 24 kHz speech ◄───────────────────────────────┘
+       │
+       └─► VU level ─► MCP23017 ×2 (I²C 0x20/0x21) ─► voicebox LED columns
 ```
-Press `Ctrl + x` and answer with `y`  
-`sudo reboot` to reboot your Raspberry Pi  
-When back up enter the following commands, one by one. Answer with `y` when asked:  
-`sudo apt update`  
-`sudo apt full-upgrade`  
-`pip3 install --upgrade pip`  
-`sudo apt-get install portaudio19-dev`  
-`pip3 install pyaudio`  
-`pip3 install pvrecorder`  
-`pip3 install pvporcupine`  
-`pip3 install pvcobra`  
-`pip3 install pvleopard`  
-`pip3 install --upgrade openai`  
-`pip3 install boto3`  
-`pip3 install awscli`  
-`pip3 install sounddevice`  
-`pip3 install pydub`  
-`sudo reboot`  
-The Raspberry Pi reboots again. When back up enter:
-`aws configure`  
-Enter the keys when asked, for the region name enter the closest to you from this list: https://docs.aws.amazon.com/general/latest/gr/rande.html#regional-endpoints  
-`Default output format` can be left emtpy.  
 
-When completed enter `sudo raspi-config` and navigate to `3 Interface Options` -> `Ì4 I2C` and select `Yes`. Hit enter and leave raspi-config.  
-`sudo reboot`  
-Your Raspberry Pi reboots again.
+* **Wake word** runs locally on the Pi. Default model: community “Hey KITT” model from the
+  Home Assistant wake word collection (MIT). “Hey Jarvis” is installed as a fallback, and any
+  openWakeWord `.onnx` can be uploaded in the web UI.
+* **Conversation**: after the wake word the box opens a realtime session. The model's own voice
+  activity detection decides when you've finished speaking. After a reply it keeps listening for
+  follow-ups (default 12 s), then goes back to sleep. Say “thanks, that's all” and it says goodbye
+  and sleeps right away.
+* **Interrupting**: with echo cancellation (PipeWire WebRTC AEC, set up by the installer) you can just
+  talk over KITT. Without it the box runs half-duplex: the mic is muted while KITT talks, and
+  saying the wake word stops it.
+* **Wake reply**: if you pause after “Hey KITT”, it answers with one of the original phrases
+  (“How may I help?”, “I'm listening.” …). If you say “Hey KITT, what's the weather?” in one go,
+  it answers directly.
+* **Personality**: an editable character prompt, voice-delivery style, the original “who are you”
+  answer and the 50-word guideline from v1. It answers in the language you speak (German/English).
+* **Memory**: the last 30 min of conversation carry over between wake-ups. Long-term notes
+  (“remember that I take my coffee black”) are kept until you delete them in the web UI.
+* **Tools** the model can call: weather (Open‑Meteo, no key), timers with spoken alarm, volume,
+  remember/forget, web search (OpenAI: via the Responses API using the same key; Gemini: Google
+  Search grounding), end conversation, and your own **home actions**: any URL on your network
+  (e.g. the garage door opener), with optional “ask for confirmation first”.
+* **LEDs**: boot sweep, listening glow that follows your voice, “thinking” animation, the classic
+  VU meter while speaking (same bit mapping as v1), error flash, and a Wi‑Fi setup pattern. The web UI
+  shows a virtual copy of the voicebox.
 
-## Install the K.I.T.T. program
-Enter `git clone https://github.com/RetoHB/K.I.T.T..git` (make sure to type the double point before git)  
-Enter the directory which has been created by typing `cd K.I.T.T.`  
-Modify the keys.py file with `sudo nano keys.py`  
-Between the quotations marks enter your personal openai and picovoice keys created earlier. Save and close by hitting `Ctrl + x` and `y`  
+## Quick start (about 20 minutes)
 
-## Run the K.I.T.T. program
-From within the K.I.T.T. directory type `python kitt.py`to start the program  
-Say `hey kitt` to make K.I.T.T. listen to your query. Ask him whatever you want.  
-After 15 seconds of silence K.I.T.T. will go to sleep. You can wake him up by saying `hey kitt` again.  
+1. **Flash** *Raspberry Pi OS Lite (64-bit)* with Raspberry Pi Imager. In the settings set
+   hostname `kitt`, your user, **Wi‑Fi** and **enable SSH**.
+2. **Install** (the only SSH step):
+   ```bash
+   ssh <user>@kitt.local
+   git clone -b v2 https://github.com/RetoHB/K.I.T.T..git && cd K.I.T.T.
+   ./deploy/install.sh
+   sudo reboot
+   ```
+3. **Open http://kitt.local** in your browser → choose a web password → *AI & Voice* → paste your
+   API key → **Test connection** → **Save & preview voice**.
+4. Say **“Hey KITT”**.
 
-To exit K.I.T.T. hit `Ctrl + c`
+### API keys & cost (estimates; check the providers' pricing pages)
+* **OpenAI** (platform.openai.com → API keys, prepaid credit): `gpt-realtime-2` is listed at $32 per
+  1M audio input tokens and $64 per 1M audio output tokens. Expect very roughly a few cents to
+  ~10 cents per minute of actual conversation.
+* **Google Gemini** (aistudio.google.com → Get API key): Gemini 3.8 Live is listed at about $0.005/min
+  audio input and $0.018/min audio output. Clearly cheaper.
+* Audio is only streamed after the wake word. Nothing leaves the box while it sleeps.
 
-## Run the K.I.T.T. program automatically when the Pi starts
-For an autostart to be achieved, two steps are required:  
-- set the main user to logon automatically when the Pi starts. For this do `sudo raspi-config` navigate to `1 System Options` - `S5 - Boot / Auto Login` -> `B2 - Console Autologin`. Hit `Enter` and `Esc` to leave.
-- start the kitt python program whenever a user logs in. Edit `sudo nano ~/.bashrc` and at the very bottom of the file add the line `(cd /home/kitt/K.I.T.T.; python kitt.py &)`. Adjust the path to match your installation.
+### Voice
+OpenAI voices: `cedar`, `marin`, `ash`, `ballad`, `echo`, `verse`, … Gemini: `Charon`, `Orus`, `Fenrir`, …
+Try them with *Save & preview voice*, then shape the delivery under *Personality → Voice delivery*.
+Both providers only offer preset voices and don't allow cloning a real person's voice.
+
+## Headless operation
+* **Web UI** (`http://kitt.local`): every setting, live transcript, LED test, logs, Wi‑Fi, password.
+* **Wi‑Fi fallback**: if no known network comes up after boot, the box opens the hotspot
+  **KITT-Setup** (password `kitt-setup`, changeable). Join it and open http://10.42.0.1 → Wi‑Fi tab.
+* **Updates** (*System → Updates*): check against GitHub, update the voicebox software (git pull +
+  dependencies + restart) and run a full OS upgrade with a live log in the browser. Optional
+  automatic mode: OS security patches nightly (unattended-upgrades), self-update and a reboot
+  only if needed, at a set hour and only while KITT is asleep.
+
+## Files
+```
+kitt/            Python app (asyncio)
+  assistant.py   state machine: sleep → wake → conversation → sleep
+  providers/     OpenAI Realtime + Gemini Live WebSocket clients
+  wakeword.py    openWakeWord inference with plain onnxruntime
+  audio.py       mic capture, mixing player, resampling
+  leds.py        voicebox PCB driver + animations
+  tools.py       weather, timers, memory, web search, home actions
+  web/           web interface
+deploy/          installer, updater, systemd units, PipeWire AEC config, Wi‑Fi fallback
+tests/           LED mapping test, wake word comparison, end-to-end simulation with mock servers
+voicebox_pcb/    KiCad project, gerbers, BOM (unchanged)
+```
+Run the offline tests: `python3 tests/test_leds.py` and `python3 tests/sim_e2e.py hey_kitt.wav`.
+
+## Troubleshooting
+* **Logs**: web UI → System → Log, or `journalctl --user -u kitt -f`.
+* **No sound / wrong device**: *Audio & LEDs* → choose mic and speaker → *Test speaker*.
+* **Wake word too deaf / too eager**: *Wake word* → watch the live score while speaking, adjust the threshold.
+* **KITT interrupts itself**: set *Interrupt by talking* to *off*, or move the speaker away from the mic.
+* **LEDs not found**: `i2cdetect -y 1` should show `20` and `21`. Check the 4‑pin I²C cable.
+
+## Credits
+Thanks to DevMiser for the original [DaVinci project](https://github.com/DevMiser/DaVinci) that v1 was
+based on, to openWakeWord, and to the Home Assistant wake word collection for the “Hey KITT” model.

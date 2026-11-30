@@ -1,0 +1,12 @@
+[Unit]
+Description=K.I.T.T. voicebox Wi-Fi setup hotspot fallback
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/sbin/kitt-netcheck @CONFIG@
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

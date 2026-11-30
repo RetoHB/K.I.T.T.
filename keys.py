@@ -1,2 +1,0 @@
-openai = "putyourkeyhere"
-pv = "putyourkeyhere"

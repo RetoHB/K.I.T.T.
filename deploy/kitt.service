@@ -1,0 +1,15 @@
+[Unit]
+Description=K.I.T.T. voicebox assistant
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire.service pipewire-pulse.service wireplumber.service
+
+[Service]
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/.venv/bin/python -m kitt
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=3
+Nice=-5
+
+[Install]
+WantedBy=default.target

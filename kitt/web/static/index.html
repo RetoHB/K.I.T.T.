@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voicebox</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='5' width='3' height='6' fill='%23ff2a1a'/%3E%3Crect x='6.5' y='2' width='3' height='12' fill='%23ff2a1a'/%3E%3Crect x='11' y='5' width='3' height='6' fill='%23ff2a1a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="auth" class="auth hidden">
+  <div class="card narrow">
+    <div class="brand"><span class="dot"></span><span id="authTitle">Voicebox</span></div>
+    <p id="authText" class="muted"></p>
+    <input id="authPw" type="password" placeholder="Password" autocomplete="current-password">
+    <input id="authPw2" type="password" placeholder="Repeat password" class="hidden" autocomplete="new-password">
+    <button id="authBtn" class="primary">Continue</button>
+    <p id="authErr" class="err"></p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="brand"><span class="dot" id="stateDot"></span><span id="title">Voicebox</span><span class="ver" id="ver"></span></div>
+    <nav id="tabs">
+      <button data-tab="live" class="active">Live</button>
+      <button data-tab="ai">AI &amp; Voice</button>
+      <button data-tab="persona">Personality</button>
+      <button data-tab="wake">Wake word</button>
+      <button data-tab="audio">Audio &amp; LEDs</button>
+      <button data-tab="actions">Home actions</button>
+      <button data-tab="memory">Memory</button>
+      <button data-tab="wifi">Wi‑Fi</button>
+      <button data-tab="system">System</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- LIVE -->
+    <section id="tab-live" class="tab active">
+      <div class="grid2">
+        <div class="card center">
+          <div class="voicebox" id="vbox">
+            <div class="col side" id="colL"></div>
+            <div class="col mid" id="colC"></div>
+            <div class="col side" id="colR"></div>
+          </div>
+          <div class="state" id="stateText">…</div>
+          <div class="row gap">
+            <button class="primary" id="btnTalk">Talk</button>
+            <button id="btnStop">Sleep</button>
+          </div>
+          <div class="meters">
+            <label>Mic <meter id="mMic" min="0" max="0.25" value="0"></meter></label>
+            <label>Wake word <meter id="mWW" min="0" max="1" value="0" low="0.3" high="0.5"></meter></label>
+          </div>
+          <div id="setupBanner" class="banner hidden">Wi‑Fi setup mode: connect the device to your network in the Wi‑Fi tab.</div>
+          <div id="checklist" class="checklist"></div>
+        </div>
+        <div class="card">
+          <h3>Conversation</h3>
+          <div id="chat" class="chat"></div>
+          <div class="row gap"><input id="sayText" placeholder="Make it say something (voice preview)…"><button id="btnSay">Say</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI -->
+    <section id="tab-ai" class="tab">
+      <div class="card">
+        <h3>Realtime AI provider</h3>
+        <p class="muted">Both are speech-to-speech models: one connection does listening, thinking and speaking, with natural interruptions.</p>
+        <div class="seg" id="provSeg">
+          <label><input type="radio" name="provider" value="openai"> OpenAI Realtime</label>
+          <label><input type="radio" name="provider" value="gemini"> Google Gemini Live</label>
+        </div>
+        <div id="prov-openai" class="provbox">
+          <label>API key <span class="keystate" data-key="openai"></span><input type="password" data-cfg="openai.api_key" placeholder="sk-… (leave empty to keep)"></label>
+          <p class="hint">Create one at platform.openai.com → API keys (needs prepaid credit).</p>
+          <div class="grid3">
+            <label>Model<input list="openaiModels" data-cfg="openai.model"></label>
+            <label>Voice<select data-cfg="openai.voice" id="openaiVoice"></select></label>
+            <label>Reasoning effort<select data-cfg="openai.reasoning_effort">
+              <option value="">default</option><option>minimal</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+            <label>Turn-taking eagerness<select data-cfg="openai.vad_eagerness">
+              <option>auto</option><option>low</option><option>medium</option><option>high</option></select></label>
+            <label>Noise reduction<select data-cfg="openai.noise_reduction">
+              <option value="far_field">far field (room)</option><option value="near_field">near field</option><option value="off">off</option></select></label>
+            <label>Web search model<input data-cfg="openai.web_search_model" placeholder="empty = off"></label>
+          </div>
+          <datalist id="openaiModels"></datalist>
+        </div>
+        <div id="prov-gemini" class="provbox">
+          <label>API key <span class="keystate" data-key="gemini"></span><input type="password" data-cfg="gemini.api_key" placeholder="AIza… (leave empty to keep)"></label>
+          <p class="hint">Create one at aistudio.google.com → Get API key.</p>
+          <div class="grid3">
+            <label>Model<input list="geminiModels" data-cfg="gemini.model"></label>
+            <label>Voice<select data-cfg="gemini.voice" id="geminiVoice"></select></label>
+            <label class="chk"><input type="checkbox" data-cfg="gemini.google_search"> Google Search grounding</label>
+            <label>Silence before reply (ms)<input type="number" data-cfg="gemini.silence_ms" min="0" step="50"></label>
+          </div>
+          <datalist id="geminiModels"></datalist>
+        </div>
+        <div class="row gap">
+          <button class="primary save">Save</button>
+          <button id="btnTest">Test connection</button>
+          <button id="btnPreview">Save &amp; preview voice</button>
+          <span id="testResult" class="muted"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- PERSONA -->
+    <section id="tab-persona" class="tab">
+      <div class="card">
+        <h3>Personality</h3>
+        <div class="grid3">
+          <label>Name<input data-cfg="assistant.name"></label>
+          <label>Language<input data-cfg="assistant.language" list="langs" placeholder="auto"></label>
+          <label>Location (weather, context)<input data-cfg="assistant.location"></label>
+          <label>Time zone<input data-cfg="assistant.timezone"></label>
+          <label>Stay awake after reply (s)<input type="number" data-cfg="assistant.followup_timeout" min="3" max="120"></label>
+          <label>Remember conversation (min)<input type="number" data-cfg="assistant.context_minutes" min="0" max="1440"></label>
+        </div>
+        <datalist id="langs"><option>auto</option><option>English</option><option>German</option><option>French</option><option>Italian</option></datalist>
+        <label>Character / system prompt<textarea data-cfg="assistant.persona" rows="9"></textarea></label>
+        <label>Voice delivery (tone, pace, accent)<textarea data-cfg="assistant.voice_style" rows="3"></textarea></label>
+        <label>Answer to “who are you?” (exact phrase)<textarea data-cfg="assistant.self_intro" rows="2"></textarea></label>
+        <div class="grid2">
+          <label>Wake replies – one per line, picked at random<textarea data-cfg="assistant.wake_phrases" data-list rows="6"></textarea></label>
+          <div>
+            <label>Typical maximum reply length (words, 0 = no limit)<input type="number" min="0" max="500" data-cfg="assistant.max_words"></label>
+            <label class="chk"><input type="checkbox" data-cfg="assistant.greeting"> Say a wake reply when I pause after the wake word</label>
+            <p class="hint">If you say “Hey KITT, what's the weather?” in one go, it answers directly without a wake reply.</p>
+          </div>
+        </div>
+        <button class="primary save">Save</button>
+      </div>
+    </section>
+
+    <!-- WAKE -->
+    <section id="tab-wake" class="tab">
+      <div class="card">
+        <h3>Wake word (runs locally, no account needed)</h3>
+        <div class="grid3">
+          <label>Model<select data-cfg="wakeword.model" id="wwModel"></select></label>
+          <label>Sensitivity threshold <span id="thrVal"></span><input type="range" min="0.1" max="0.9" step="0.05" data-cfg="wakeword.threshold" id="thr"></label>
+          <label class="chk"><input type="checkbox" data-cfg="wakeword.interrupt_while_speaking"> Wake word interrupts while speaking</label>
+        </div>
+        <p class="hint">Lower threshold = reacts more easily (more false wake-ups). Watch the live score while you say the wake word: <meter id="mWW2" min="0" max="1" value="0"></meter></p>
+        <label>Upload a custom openWakeWord model (.onnx)<input type="file" id="wwFile" accept=".onnx"></label>
+        <p class="hint">Train your own phrase for free with the openWakeWord Colab notebook, or pick one from the Home Assistant wake word collection.</p>
+        <button class="primary save">Save</button>
+      </div>
+    </section>
+
+    <!-- AUDIO -->
+    <section id="tab-audio" class="tab">
+      <div class="card">
+        <h3>Audio</h3>
+        <div class="grid3">
+          <label>Volume <span id="volVal"></span><input type="range" min="5" max="100" data-cfg="audio.volume" id="vol"></label>
+          <label>Microphone<select data-cfg="audio.input_device" id="inDev"></select></label>
+          <label>Speaker<select data-cfg="audio.output_device" id="outDev"></select></label>
+          <label>Interrupt by talking (barge-in)<select data-cfg="audio.barge_in">
+            <option value="auto">auto (if echo cancellation works)</option><option value="on">always on</option><option value="off">off (half-duplex)</option></select></label>
+          <label>Mic gain<input type="number" step="0.1" min="0.2" max="8" data-cfg="audio.mic_gain"></label>
+          <label class="chk"><input type="checkbox" data-cfg="audio.echo_cancel"> Use PipeWire echo cancellation</label>
+          <label class="chk"><input type="checkbox" data-cfg="audio.wake_sound"> Wake sound</label>
+          <label class="chk"><input type="checkbox" data-cfg="audio.sleep_sound"> Sleep sound</label>
+        </div>
+        <div class="row gap"><button class="primary save">Save</button><button id="btnTone">Test speaker</button><span id="aecState" class="muted"></span></div>
+      </div>
+      <div class="card">
+        <h3>Voicebox LEDs</h3>
+        <div class="grid3">
+          <label class="chk"><input type="checkbox" data-cfg="leds.enabled"> LEDs enabled</label>
+          <label class="chk"><input type="checkbox" data-cfg="leds.idle_heartbeat"> Idle heartbeat blink</label>
+          <label class="chk"><input type="checkbox" data-cfg="leds.brightness_test_on_boot"> Sweep on boot</label>
+        </div>
+        <div class="row gap"><button class="primary save">Save</button><button id="btnLeds">LED test</button><span id="ledState" class="muted"></span></div>
+      </div>
+    </section>
+
+    <!-- ACTIONS -->
+    <section id="tab-actions" class="tab">
+      <div class="card">
+        <h3>Home actions</h3>
+        <p class="muted">Each action becomes a tool the assistant can call by voice, e.g. "open the garage". It simply calls a URL on your network.</p>
+        <div id="actions"></div>
+        <div class="row gap"><button id="btnAddAction">Add action</button><button class="primary" id="btnSaveActions">Save actions</button></div>
+      </div>
+    </section>
+
+    <!-- MEMORY -->
+    <section id="tab-memory" class="tab">
+      <div class="card">
+        <h3>Long-term notes</h3>
+        <p class="muted">Things the assistant should always know. It adds to this list itself when you say "remember that…". One note per line.</p>
+        <textarea id="notes" rows="8"></textarea>
+        <div class="row gap"><button class="primary" id="btnSaveNotes">Save notes</button><button id="btnClearHist">Clear conversation history</button></div>
+      </div>
+    </section>
+
+    <!-- WIFI -->
+    <section id="tab-wifi" class="tab">
+      <div class="card">
+        <h3>Wi‑Fi</h3>
+        <p id="wifiState" class="muted">…</p>
+        <button id="btnScan">Scan networks</button>
+        <div id="nets" class="nets"></div>
+        <div class="grid3">
+          <label>Network (SSID)<input id="wSsid"></label>
+          <label>Password<input id="wPw" type="password"></label>
+        </div>
+        <button class="primary" id="btnConnect">Connect</button>
+        <p class="hint">If the device can't reach a known network after boot, it opens the hotspot <b id="hsName"></b>. Join it and open http://10.42.0.1</p>
+        <div class="grid3">
+          <label>Setup hotspot name<input data-cfg="network.hotspot_ssid"></label>
+          <label>Setup hotspot password (min. 8)<input data-cfg="network.hotspot_password"></label>
+        </div>
+        <button class="save">Save hotspot settings</button>
+      </div>
+    </section>
+
+    <!-- SYSTEM -->
+    <section id="tab-system" class="tab">
+      <div class="card">
+        <h3>Updates</h3>
+        <p id="updInfo" class="muted">Not checked yet.</p>
+        <ul id="updChanges" class="changes"></ul>
+        <div class="row gap wrap">
+          <button id="btnCheck">Check for updates</button>
+          <button class="primary" id="btnUpdApp">Update voicebox software</button>
+          <button id="btnUpdOs">Update operating system</button>
+          <button id="btnRebootReq" class="hidden">Reboot now to finish</button>
+        </div>
+        <div class="grid3">
+          <label class="chk"><input type="checkbox" data-cfg="updates.auto_app"> Update voicebox software automatically</label>
+          <label class="chk"><input type="checkbox" data-cfg="updates.auto_os"> Install OS security updates automatically</label>
+          <label>At hour (only while asleep)<input type="number" min="0" max="23" data-cfg="updates.hour"></label>
+        </div>
+        <button class="save">Save update settings</button>
+        <pre id="updLog" class="logs hidden"></pre>
+      </div>
+      <div class="card">
+        <h3>System</h3>
+        <div class="row gap wrap">
+          <button id="btnRestart">Restart service</button>
+          <button id="btnReboot">Reboot device</button>
+          <button id="btnLogout">Log out</button>
+        </div>
+        <h4>Change password</h4>
+        <div class="grid3">
+          <input type="password" id="pwOld" placeholder="Current password">
+          <input type="password" id="pwNew" placeholder="New password">
+          <button id="btnPw">Change</button>
+        </div>
+        <h4>Log <button class="small" id="btnLogs">refresh</button></h4>
+        <pre id="logs" class="logs"></pre>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast"></div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
