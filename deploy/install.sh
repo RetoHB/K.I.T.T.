@@ -38,13 +38,15 @@ if [[ $APP_ONLY -eq 0 ]]; then
   PKGS=""
   for p in $WANT; do
     # LC_ALL=C: apt output is translated on non-English systems ("Installationskandidat:")
-    if LC_ALL=C apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS="$PKGS $p"; else echo "  (skipping unavailable $p)"; fi
+    # no "| grep -q" here: with pipefail, grep exiting early makes apt-cache die of SIGPIPE (141)
+    POLICY="$(LC_ALL=C apt-cache policy "$p" 2>/dev/null || true)"
+    if [[ "$POLICY" == *"Candidate: "[0-9]* ]]; then PKGS="$PKGS $p"; else echo "  (skipping unavailable $p)"; fi
   done
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q $PKGS
 
   # hard requirements – stop here instead of starting a voicebox without audio
   MISSING=""
-  ldconfig -p | grep -q 'libportaudio.so.2' || MISSING="$MISSING libportaudio2"
+  [[ "$(ldconfig -p)" == *libportaudio.so.2* ]] || MISSING="$MISSING libportaudio2"
   command -v ffmpeg >/dev/null || MISSING="$MISSING ffmpeg"
   command -v pactl >/dev/null || MISSING="$MISSING pulseaudio-utils(pactl)"
   if [[ -n "$MISSING" ]]; then
