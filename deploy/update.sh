@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Headless self-update (called from the web UI / nightly auto-update). No sudo needed.
 set -euo pipefail
+export LC_ALL=C.UTF-8  # tools parse command output; keep it untranslated
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 echo "Current version: $(git rev-parse --short HEAD) on $(git rev-parse --abbrev-ref HEAD)"

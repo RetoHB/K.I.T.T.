@@ -154,6 +154,9 @@ class Assistant:
             self.mic = None
             self.last_error = f"microphone: {e}"
             log.error("cannot open microphone: %s", e)
+        if self.mic is None or self.player is None:
+            if "PortAudio library not found" in self.last_error:
+                self.last_error += " – run: sudo apt install libportaudio2 (or re-run deploy/install.sh)"
 
     async def reload(self, what: set[str] | None = None) -> None:
         """Apply new settings from the web UI."""

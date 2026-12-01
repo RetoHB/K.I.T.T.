@@ -4,6 +4,7 @@ After=NetworkManager.service
 Wants=NetworkManager.service
 
 [Service]
+Environment=LC_ALL=C.UTF-8
 ExecStart=/usr/local/sbin/kitt-netcheck @CONFIG@
 Restart=always
 RestartSec=10

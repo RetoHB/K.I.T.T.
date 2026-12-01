@@ -37,9 +37,21 @@ if [[ $APP_ONLY -eq 0 ]]; then
         unattended-upgrades iw"
   PKGS=""
   for p in $WANT; do
-    if apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS="$PKGS $p"; else echo "  (skipping unavailable $p)"; fi
+    # LC_ALL=C: apt output is translated on non-English systems ("Installationskandidat:")
+    if LC_ALL=C apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS="$PKGS $p"; else echo "  (skipping unavailable $p)"; fi
   done
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q $PKGS
+
+  # hard requirements – stop here instead of starting a voicebox without audio
+  MISSING=""
+  ldconfig -p | grep -q 'libportaudio.so.2' || MISSING="$MISSING libportaudio2"
+  command -v ffmpeg >/dev/null || MISSING="$MISSING ffmpeg"
+  command -v pactl >/dev/null || MISSING="$MISSING pulseaudio-utils(pactl)"
+  if [[ -n "$MISSING" ]]; then
+    echo "ERROR: required packages are missing:$MISSING"
+    echo "Try:  sudo apt-get install -y libportaudio2 ffmpeg pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils"
+    exit 1
+  fi
 
   say "Enabling I2C for the voicebox PCB"
   if command -v raspi-config >/dev/null; then sudo raspi-config nonint do_i2c 0 || true; fi
