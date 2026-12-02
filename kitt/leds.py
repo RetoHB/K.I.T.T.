@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import random
 import threading
 import time
@@ -20,6 +21,8 @@ log = logging.getLogger("leds")
 
 IODIRA, IODIRB, IOCON, GPIOA, GPIOB = 0x00, 0x01, 0x0A, 0x12, 0x13
 
+VU_FLOOR = 0.005  # RMS below this never lights LEDs (≈ -46 dBFS)
+VU_HALF_LIFE = 1.0  # seconds
 CENTER_MAX = 10
 SIDE_MAX = 7
 
@@ -105,7 +108,7 @@ class Animator:
     PERIOD = 0.004
 
     def __init__(self, box: VoiceBox, bus=None, heartbeat: bool = False, show_listening: bool = False,
-                 boot_sweep: bool = True):
+                 boot_sweep: bool = True, vu_style: str = "log", vu_sensitivity: float = 1.4):
         self.box = box
         self.events = bus
         self.mode = "boot" if boot_sweep else "idle"
@@ -114,7 +117,11 @@ class Animator:
         self.show_listening = show_listening
         self.player = None  # set by the assistant; provides vu_level(now)
         self.mic_level = 0.0
+        self.vu_style = vu_style  # "log" (3 dB per LED step), "linear" or "v1" (exact old behaviour)
+        self.vu_sensitivity = vu_sensitivity
         self._utt_max = 0  # v1: max_amp.to_int(1000) of the current utterance
+        self._ref = VU_FLOOR  # decaying peak reference for log/linear
+        self._ref_t = 0.0
         self._last_heard = 0.0
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -180,11 +187,24 @@ class Animator:
                 self._utt_max = 0  # new utterance -> new reference, like each v1 play_and_vu()
             return 0, 0, 0
         self._last_heard = now
-        amp = int(lvl * 1000)
-        if amp > self._utt_max:
-            self._utt_max = amp
-        value = int(10.0 / self._utt_max * amp) if self._utt_max > 0 else 0
-        return vu_levels(value)
+        if self.vu_style == "v1":
+            amp = int(lvl * 1000)
+            if amp > self._utt_max:
+                self._utt_max = amp
+            value = int(10.0 / self._utt_max * amp) if self._utt_max > 0 else 0
+            return vu_levels(value)
+        # reference = loudest recent slice, fading with a 1 s half-life, so a single loud
+        # syllable doesn't dim the rest of the answer
+        dt = min(5.0, now - self._ref_t) if self._ref_t else 0.0
+        self._ref_t = now
+        self._ref = max(lvl, self._ref * 0.5 ** (dt / VU_HALF_LIFE), VU_FLOOR)
+        gain = max(0.2, float(self.vu_sensitivity))
+        if self.vu_style == "linear":
+            value = 10.0 * gain * lvl / self._ref
+        else:  # log: like an LM3915 bargraph driver, 3 dB per LED step
+            db = 20 * math.log10(max(lvl, 1e-6) / self._ref) + 20 * math.log10(gain)
+            value = 10 + db / 3.0
+        return vu_levels(int(max(0.0, min(10.0, value))))
 
     def _frame(self, t: float, now: float) -> tuple[int, int, int]:
         m = self.mode

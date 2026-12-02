@@ -107,7 +107,9 @@ DEFAULTS: dict[str, Any] = {
         "addr_center": 0x20,
         "addr_sides": 0x21,
         "idle_heartbeat": False,
-        "show_listening": False,  # glow while listening/thinking (off = LEDs only move with KITT's voice)
+        "show_listening": False,
+        "vu_style": "log",  # log = 3 dB per LED (lively, like LM3915 bargraphs) | linear | v1 (exact old mapping)
+        "vu_sensitivity": 1.4,  # >1 = more LEDs light up  # glow while listening/thinking (off = LEDs only move with KITT's voice)
         "brightness_test_on_boot": True,
     },
     "actions": [

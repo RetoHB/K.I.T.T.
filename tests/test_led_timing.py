@@ -29,7 +29,8 @@ class Box(VoiceBox):
         self.state = (c, l, r)
 
 player = Player(); player.output_latency = 0.0
-box = Box(); anim = Animator(box, boot_sweep=False); anim.player = player
+style = sys.argv[2] if len(sys.argv) > 2 else "v1"
+box = Box(); anim = Animator(box, boot_sweep=False, vu_style=style); anim.player = player
 anim._thread = threading.Thread(target=anim._run, daemon=True); anim._thread.start()
 anim.set_mode("speaking")
 player.play_voice(speech.tobytes())

@@ -36,7 +36,8 @@ class Assistant:
         lc = cfg["leds"]
         self.box = VoiceBox(lc["i2c_bus"], lc["addr_center"], lc["addr_sides"], lc["enabled"])
         self.leds = Animator(self.box, events, lc["idle_heartbeat"], lc.get("show_listening", False),
-                             lc.get("brightness_test_on_boot", True))
+                             lc.get("brightness_test_on_boot", True), lc.get("vu_style", "log"),
+                             lc.get("vu_sensitivity", 1.4))
         self.pitch = PitchShifter(cfg["audio"].get("voice_pitch", 0))
         self.mic: Microphone | None = None
         self.player: Player | None = None
@@ -180,6 +181,8 @@ class Assistant:
             self.player.volume = self.cfg["audio"]["volume"]
         self.leds.heartbeat = self.cfg["leds"]["idle_heartbeat"]
         self.leds.show_listening = self.cfg["leds"].get("show_listening", False)
+        self.leds.vu_style = self.cfg["leds"].get("vu_style", "log")
+        self.leds.vu_sensitivity = self.cfg["leds"].get("vu_sensitivity", 1.4)
         self.pitch = PitchShifter(self.cfg["audio"].get("voice_pitch", 0))
 
     def set_volume(self, vol: int) -> None:

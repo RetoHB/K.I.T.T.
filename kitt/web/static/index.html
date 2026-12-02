@@ -184,6 +184,9 @@
           <label class="chk"><input type="checkbox" data-cfg="leds.enabled"> LEDs enabled</label>
           <label class="chk"><input type="checkbox" data-cfg="leds.idle_heartbeat"> Idle heartbeat blink</label>
           <label class="chk"><input type="checkbox" data-cfg="leds.show_listening"> Glow while listening / thinking</label>
+          <label>VU response<select data-cfg="leds.vu_style">
+            <option value="log">lively (log, 3 dB per LED)</option><option value="linear">linear</option><option value="v1">exactly like v1</option></select></label>
+          <label>VU sensitivity <span id="vuSensVal"></span><input type="range" min="0.5" max="3" step="0.1" data-cfg="leds.vu_sensitivity" id="vuSens"></label>
           <label class="chk"><input type="checkbox" data-cfg="leds.brightness_test_on_boot"> Sweep on boot</label>
         </div>
         <div class="row gap"><button class="primary save">Save</button><button id="btnLeds">LED test</button><span id="ledState" class="muted"></span></div>
