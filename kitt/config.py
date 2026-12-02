@@ -25,9 +25,15 @@ sardonic, never rude. You enjoy good conversation, you are curious, and you keep
 flowing naturally, like a trusted companion rather than a search engine."""
 
 DEFAULT_VOICE_STYLE = (
+    "Speak with a low, deep, smooth and measured mature male voice: clear and crisp diction, an unhurried pace, "
+    "warm but slightly formal, with subtle dry humour in the delivery."
+)
+
+_OLD_VOICE_STYLE = (
     "Speak with a smooth, measured, mature male voice: clear and crisp diction, an unhurried pace, "
     "warm but slightly formal, with subtle dry humour in the delivery."
 )
+CONFIG_VERSION = 2
 
 # Secrets are never sent back to the web UI, only a "set" flag.
 SECRET_KEYS = {
@@ -36,6 +42,7 @@ SECRET_KEYS = {
 }
 
 DEFAULTS: dict[str, Any] = {
+    "config_version": CONFIG_VERSION,
     "provider": "openai",  # "openai" | "gemini"
     "openai": {
         "api_key": "",
@@ -68,7 +75,8 @@ DEFAULTS: dict[str, Any] = {
                        "K.I.T.T for easy reference, KITT if you prefer."),
         "wake_phrases": ["How may I assist you?", "How may I help?", "What can I do for you?",
                          "Yes?", "I'm here.", "I'm listening."],
-        "max_words": 50,  # typical reply length limit (the model may go longer when asked for detail)
+        "max_words": 50,
+        "farewell": "Ok, bye.",  # the only thing said when the conversation ends  # typical reply length limit (the model may go longer when asked for detail)
         "followup_timeout": 12,  # seconds of silence before going back to sleep
         "context_minutes": 30,  # earlier conversation remembered across wake-ups
         "max_session_minutes": 14,
@@ -83,7 +91,10 @@ DEFAULTS: dict[str, Any] = {
     "audio": {
         "input_device": "",  # "" = system default (echo-cancelled source when AEC is installed)
         "output_device": "",
-        "volume": 80,  # 0..100 software volume
+        "volume": 100,  # 0..100 normal, 100..200 = boost (+12 dB max, soft limiter)
+        "voice_pitch": -3,  # semitones; negative = deeper voice (applied locally, speed unchanged)
+        "hw_output_level": 100,  # speaker hardware/PipeWire level in % (set at startup)
+        "hw_input_level": 100,  # microphone hardware/PipeWire level in %, up to 150 = extra gain
         "barge_in": "auto",  # auto | on | off  (on needs echo cancellation)
         "echo_cancel": True,  # try to select the PipeWire echo-cancel nodes at startup
         "mic_gain": 1.0,
@@ -95,7 +106,8 @@ DEFAULTS: dict[str, Any] = {
         "i2c_bus": 1,
         "addr_center": 0x20,
         "addr_sides": 0x21,
-        "idle_heartbeat": True,
+        "idle_heartbeat": False,
+        "show_listening": False,  # glow while listening/thinking (off = LEDs only move with KITT's voice)
         "brightness_test_on_boot": True,
     },
     "actions": [
@@ -147,9 +159,24 @@ class Config:
                 except Exception:  # corrupt file: keep a backup and start fresh
                     self.path.rename(self.path.with_suffix(".broken"))
             self.data = _deep_merge(DEFAULTS, stored)
+            if stored and self._migrate(stored):
+                self.save()
             if not self.data["web"]["session_secret"]:
                 self.data["web"]["session_secret"] = secrets.token_hex(32)
                 self.save()
+
+    def _migrate(self, stored: dict) -> bool:
+        """One-time adjustments of values saved by older versions."""
+        ver = stored.get("config_version", 1)
+        if ver >= CONFIG_VERSION:
+            return False
+        if ver < 2:
+            # v2.1: LEDs stay dark unless KITT speaks; deeper default voice style
+            self.data["leds"]["idle_heartbeat"] = False
+            if self.data["assistant"].get("voice_style") == _OLD_VOICE_STYLE:
+                self.data["assistant"]["voice_style"] = DEFAULT_VOICE_STYLE
+        self.data["config_version"] = CONFIG_VERSION
+        return True
 
     def save(self) -> None:
         with self._lock:

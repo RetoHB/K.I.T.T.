@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import random
+import threading
 import time
 
 log = logging.getLogger("leds")
@@ -78,11 +78,12 @@ class VoiceBox:
         if regs == self._last_regs or self.bus is None:
             self._last_regs = regs
             return
+        prev = self._last_regs or (None, None, None, None)
         try:
-            self.bus.write_byte_data(self.addr1, GPIOA, regs[0])
-            self.bus.write_byte_data(self.addr1, GPIOB, regs[1])
-            self.bus.write_byte_data(self.addr2, GPIOA, regs[2])
-            self.bus.write_byte_data(self.addr2, GPIOB, regs[3])
+            for i, (addr, reg) in enumerate(((self.addr1, GPIOA), (self.addr1, GPIOB),
+                                             (self.addr2, GPIOA), (self.addr2, GPIOB))):
+                if regs[i] != prev[i]:
+                    self.bus.write_byte_data(addr, reg, regs[i])
             self._last_regs = regs
         except OSError as e:
             log.debug("i2c write failed: %s", e)
@@ -92,21 +93,32 @@ class VoiceBox:
 
 
 class Animator:
-    """Runs at ~40 fps and renders the current mode. Modes:
-    boot, idle, wake, listening, thinking, speaking, error, setup, off, test
+    """Renders the LED modes in a dedicated thread at ~250 Hz (v1 updated every ~4.5 ms).
+
+    Modes: boot, idle, wake, listening, thinking, speaking, error, setup, off, test.
+    'speaking' reproduces v1 exactly: RMS of each 100-sample slice of the audio that is
+    audible right now, scaled to 0..10 against the loudest slice of the current utterance,
+    no smoothing. The fast, unsmoothed updates are what give the lively flicker and the
+    "fading" look of the top segments.
     """
 
-    def __init__(self, box: VoiceBox, bus=None, heartbeat: bool = True):
+    PERIOD = 0.004
+
+    def __init__(self, box: VoiceBox, bus=None, heartbeat: bool = False, show_listening: bool = False,
+                 boot_sweep: bool = True):
         self.box = box
         self.events = bus
-        self.mode = "boot"
+        self.mode = "boot" if boot_sweep else "idle"
         self.mode_since = time.monotonic()
         self.heartbeat = heartbeat
-        self.voice_level = 0.0  # 0..1 from the audio player (RMS, already normalised)
+        self.show_listening = show_listening
+        self.player = None  # set by the assistant; provides vu_level(now)
         self.mic_level = 0.0
-        self._env = 0.0
-        self._peak = 0.05
-        self._task: asyncio.Task | None = None
+        self._utt_max = 0  # v1: max_amp.to_int(1000) of the current utterance
+        self._last_heard = 0.0
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._loop = None
         self._last_emit = 0.0
         self._last_state = None
 
@@ -116,69 +128,93 @@ class Animator:
             self.mode_since = time.monotonic()
 
     def start(self) -> None:
-        self._task = asyncio.create_task(self._run())
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._loop = None
+        self._thread = threading.Thread(target=self._run, name="leds", daemon=True)
+        self._thread.start()
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=1)
         self.box.off()
 
-    async def _run(self) -> None:
-        while True:
+    def _emit(self, state) -> None:
+        if self.events and self._loop:
             try:
-                state = self._frame(time.monotonic() - self.mode_since)
+                self._loop.call_soon_threadsafe(lambda: self.events.emit("leds", c=state[0], l=state[1], r=state[2]))
+            except RuntimeError:
+                pass
+
+    def _run(self) -> None:
+        nxt = time.monotonic()
+        while not self._stop.is_set():
+            now = time.monotonic()
+            try:
+                state = self._frame(now - self.mode_since, now)
                 self.box.set(*state)
-                now = time.monotonic()
-                if self.events and state != self._last_state and now - self._last_emit > 0.05:
-                    self.events.emit("leds", c=state[0], l=state[1], r=state[2])
+                # the web UI gets a throttled copy (~25 fps)
+                if state != self._last_state and now - self._last_emit > 0.04:
+                    self._emit(state)
                     self._last_emit = now
+                    self._last_state = state
+                elif state != self._last_state and state == (0, 0, 0):
+                    self._emit(state)
                     self._last_state = state
             except Exception:
                 log.exception("animation error")
-            await asyncio.sleep(0.025)
+            nxt += self.PERIOD
+            delay = nxt - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            else:
+                nxt = time.monotonic()
 
     # ------------------------------------------------------------------
-    def _vu(self) -> tuple[int, int, int]:
-        lvl = self.voice_level
-        # simple auto-gain: track a slowly decaying peak, like the original per-file max
-        self._peak = max(lvl, self._peak * 0.998, 0.02)
-        target = min(1.0, lvl / self._peak)
-        # fast attack, slower release
-        self._env = target if target > self._env else self._env * 0.80 + target * 0.20
-        return vu_levels(round(self._env * 10))
-
-    def _frame(self, t: float) -> tuple[int, int, int]:
-        m = self.mode
-        if m == "off":
+    def _vu(self, now: float) -> tuple[int, int, int]:
+        lvl = self.player.vu_level(now) if self.player else None
+        if lvl is None:
+            if now - self._last_heard > 0.4:
+                self._utt_max = 0  # new utterance -> new reference, like each v1 play_and_vu()
             return 0, 0, 0
-        if m == "boot":  # two full sweeps up and down, then idle
+        self._last_heard = now
+        amp = int(lvl * 1000)
+        if amp > self._utt_max:
+            self._utt_max = amp
+        value = int(10.0 / self._utt_max * amp) if self._utt_max > 0 else 0
+        return vu_levels(value)
+
+    def _frame(self, t: float, now: float) -> tuple[int, int, int]:
+        m = self.mode
+        if m == "speaking":
+            return self._vu(now)
+        if m in ("off", "idle"):
+            if m == "idle" and self.heartbeat and (t % 5.0) < 0.12:
+                return 1, 0, 0
+            return 0, 0, 0
+        if m == "boot":  # two sweeps up and down, then idle
             if t > 2.4:
                 self.set_mode("idle")
                 return 0, 0, 0
             phase = (t % 1.2) / 1.2
-            v = round(10 * (1 - abs(2 * phase - 1)))
-            return vu_levels(v)
-        if m == "idle":
-            if self.heartbeat and (t % 5.0) < 0.12:
-                return 1, 0, 0
+            return vu_levels(round(10 * (1 - abs(2 * phase - 1))))
+        if m == "wake":  # v1: disp_amp(10) for 0.2 s, then dark
+            if t < 0.2:
+                return vu_levels(10)
+            self.set_mode("listening")
             return 0, 0, 0
-        if m == "wake":  # one quick fill/empty "scanner" pulse, then listening
-            if t > 0.6:
-                self.set_mode("listening")
-            phase = min(1.0, t / 0.6)
-            return vu_levels(round(10 * math.sin(math.pi * phase)))
         if m == "listening":
-            # centre glows low; mirrors the user's voice a little so you see it hears you
-            mic = min(1.0, self.mic_level * 4)
-            c = 1 + round(mic * 3)
-            return c, 0, 0
+            if not self.show_listening:
+                return 0, 0, 0
+            return 1 + round(min(1.0, self.mic_level * 4) * 3), 0, 0
         if m == "thinking":
-            # side columns alternate, centre ticks – a "processing" look
+            if not self.show_listening:
+                return 0, 0, 0
             step = int(t * 6) % 4
             side = 2 if step in (0, 2) else 0
             return 2 + (step % 2), side if step < 2 else 0, side if step >= 2 else 0
-        if m == "speaking":
-            return self._vu()
         if m == "error":
             if t > 1.8:
                 self.set_mode("idle")

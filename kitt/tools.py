@@ -103,7 +103,8 @@ class Tools:
                   {"properties": {"text": {"type": "string"}}, "required": ["text"]}, self.forget)
         self._add("end_conversation",
                   "Call when the user says goodbye, thanks you to finish, or asks you to stop listening. "
-                  "Say a brief farewell first; the device then goes back to sleep.", {}, self.end_conversation)
+                  "Say only the short farewell from your instructions first (e.g. 'Ok, bye.'); "
+                  "the device then goes back to sleep.", {}, self.end_conversation)
         if self.cfg["provider"] == "openai" and self.cfg["openai"].get("web_search_model"):
             self._add("web_search", "Search the web for current information (news, sports results, opening hours, "
                       "prices, anything after your knowledge cutoff). Returns a short answer with facts.",

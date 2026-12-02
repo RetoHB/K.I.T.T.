@@ -44,6 +44,32 @@ async def setup_echo_cancel() -> bool:
     return True
 
 
+async def set_hw_levels(output_pct: int, input_pct: int) -> None:
+    """Set the speaker/microphone levels of the real (ALSA) devices via PipeWire.
+
+    USB mics and speakers often come up at 30–60 % hardware level. PipeWire maps the
+    first 100 % to the device's hardware mixer and adds software gain above that.
+    """
+    out_pct = max(10, min(150, int(output_pct)))
+    in_pct = max(10, min(150, int(input_pct)))
+    rc, sinks = await run("pactl", "list", "short", "sinks", timeout=5)
+    if rc != 0:
+        log.info("cannot set hardware levels (no pactl)")
+        return
+    for line in sinks.splitlines():
+        name = line.split("\t")[1] if "\t" in line else ""
+        if name:  # includes kitt_ec_sink: keep the echo-cancel node at the same level
+            await run("pactl", "set-sink-volume", name, f"{out_pct}%", timeout=5)
+            await run("pactl", "set-sink-mute", name, "0", timeout=5)
+    rc, sources = await run("pactl", "list", "short", "sources", timeout=5)
+    for line in sources.splitlines() if rc == 0 else []:
+        name = line.split("\t")[1] if "\t" in line else ""
+        if name and not name.endswith(".monitor"):
+            await run("pactl", "set-source-volume", name, f"{in_pct}%", timeout=5)
+            await run("pactl", "set-source-mute", name, "0", timeout=5)
+    log.info("hardware levels: speaker %d%%, microphone %d%%", out_pct, in_pct)
+
+
 # ---- Wi-Fi -----------------------------------------------------------------
 def _split(line: str) -> list[str]:
     """Split nmcli -t output (':' separated, '\\:' escaped)."""

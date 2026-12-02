@@ -46,9 +46,13 @@ USB microphone, USB speaker, [voicebox PCB](voicebox_pcb)). Everything else is n
   remember/forget, web search (OpenAI: via the Responses API using the same key; Gemini: Google
   Search grounding), end conversation, and your own **home actions**: any URL on your network
   (e.g. the garage door opener), with optional “ask for confirmation first”.
-* **LEDs**: boot sweep, listening glow that follows your voice, “thinking” animation, the classic
-  VU meter while speaking (same bit mapping as v1), error flash, and a Wi‑Fi setup pattern. The web UI
-  shows a virtual copy of the voicebox.
+* **LEDs**: same behaviour as v1 – the RMS of every 100-sample slice (≈4 ms) of the voice that is
+  audible right now, scaled against the loudest moment of the current sentence, no smoothing.
+  Dark whenever KITT isn't speaking (optional glow while listening). Wake word: 0.2 s full flash
+  like v1. The web UI shows a virtual copy of the voicebox.
+* **Voice pitch**: the assistant voice can be lowered on the device (default −3 semitones) without
+  changing its speed; volume goes up to 200 % with a soft limiter, and the speaker/mic hardware
+  levels are set at startup (adjustable under *Audio & LEDs*).
 
 ## Quick start (about 20 minutes)
 

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from . import system
-from .audio import MIC_RATE, Microphone, Player, Sounds, _resampler
+from .audio import MIC_RATE, Microphone, PitchShifter, Player, Sounds, _resampler
 from .config import DATA_DIR, Config
 from .events import EventBus
 from .leds import Animator, VoiceBox
@@ -35,7 +35,9 @@ class Assistant:
         self.sounds = Sounds(DATA_DIR)
         lc = cfg["leds"]
         self.box = VoiceBox(lc["i2c_bus"], lc["addr_center"], lc["addr_sides"], lc["enabled"])
-        self.leds = Animator(self.box, events, lc["idle_heartbeat"])
+        self.leds = Animator(self.box, events, lc["idle_heartbeat"], lc.get("show_listening", False),
+                             lc.get("brightness_test_on_boot", True))
+        self.pitch = PitchShifter(cfg["audio"].get("voice_pitch", 0))
         self.mic: Microphone | None = None
         self.player: Player | None = None
         self.ww: WakeWord | None = None
@@ -98,10 +100,8 @@ class Assistant:
     # ---- lifecycle --------------------------------------------------------
     async def start(self) -> None:
         self.leds.start()
-        if self.cfg["leds"]["brightness_test_on_boot"]:
-            self.leds.set_mode("boot")
-        else:
-            self.leds.set_mode("idle")
+        await system.set_hw_levels(self.cfg["audio"].get("hw_output_level", 100),
+                                   self.cfg["audio"].get("hw_input_level", 100))
         if self.cfg["audio"]["echo_cancel"]:
             self.aec = await system.setup_echo_cancel()
         self._load_wakeword()
@@ -132,6 +132,10 @@ class Assistant:
             log.error("wake word unavailable: %s (use the web interface 'Talk' button)", e)
 
     async def _start_audio(self) -> None:
+        await self._open_audio()
+        self.leds.player = self.player
+
+    async def _open_audio(self) -> None:
         ac = self.cfg["audio"]
         if self.mic:
             self.mic.stop()
@@ -165,6 +169,9 @@ class Assistant:
         self.tools.reload()
         if what & {"all", "wakeword"}:
             self._load_wakeword()
+        if what & {"all", "audio", "levels"}:
+            await system.set_hw_levels(self.cfg["audio"].get("hw_output_level", 100),
+                                       self.cfg["audio"].get("hw_input_level", 100))
         if what & {"all", "audio"}:
             if self.cfg["audio"]["echo_cancel"]:
                 self.aec = await system.setup_echo_cancel()
@@ -172,6 +179,8 @@ class Assistant:
         if self.player:
             self.player.volume = self.cfg["audio"]["volume"]
         self.leds.heartbeat = self.cfg["leds"]["idle_heartbeat"]
+        self.leds.show_listening = self.cfg["leds"].get("show_listening", False)
+        self.pitch = PitchShifter(self.cfg["audio"].get("voice_pitch", 0))
 
     def set_volume(self, vol: int) -> None:
         self.cfg.update({"audio": {"volume": vol}})
@@ -234,6 +243,7 @@ class Assistant:
         else:
             lang_rule = f"Always answer in {lang}, unless the user explicitly asks for another language."
         now = self.now()
+        farewell = (a.get("farewell") or "Ok, bye.").strip()
         max_words = int(a.get("max_words") or 0)
         length_rule = (f"Keep replies under about {max_words} words" if max_words else "Keep replies short")
         parts = [a["persona"].strip(), "", "# How to talk",
@@ -247,7 +257,8 @@ class Assistant:
                  f"- Voice and delivery: {a.get('voice_style', '').strip()}" if a.get("voice_style") else "",
                  "- Use your tools when they help (weather, timers, web search, home actions). Before a slow tool, "
                  "say a very short filler like 'One moment'.",
-                 "- When the user says goodbye or no longer needs you, give a brief farewell and call end_conversation.",
+                 f"- When the user says goodbye or no longer needs you, say only \"{farewell}\" – nothing more – "
+                 "and call end_conversation.",
                  "", "# Context",
                  f"- Current date and time: {now:%A, %d %B %Y, %H:%M} ({a['timezone']}).",
                  f"- The user is located in {a['location']}."]
@@ -332,7 +343,7 @@ class Assistant:
         if prov:
             await prov.close()
         if self.player:
-            self.player.clear_voice()
+            self._flush_voice()
             if sound and self.cfg["audio"]["sleep_sound"]:
                 self.player.play_fx(self.sounds.sleep)
         self.leds.set_mode("setup" if self.setup_mode else "idle")
@@ -344,7 +355,7 @@ class Assistant:
         """Stop KITT talking (wake word / web button) and listen again."""
         played = self._played_ms()
         if self.player:
-            self.player.clear_voice()
+            self._flush_voice()
         if self.provider:
             await self.provider.cancel_response(played)
         self._last_activity = time.monotonic()
@@ -378,6 +389,11 @@ class Assistant:
         finally:
             await p.close()
 
+    def _flush_voice(self) -> None:
+        if self.player:
+            self.player.clear_voice()
+        self.pitch.reset()
+
     def _played_ms(self) -> int | None:
         if not self.player or self._current_item is None:
             return None
@@ -391,7 +407,7 @@ class Assistant:
         if item_id and item_id != self._current_item:
             self._current_item = item_id
             self._item_start[item_id] = self.player.voice_queued_total
-        self.player.play_voice(pcm24)
+        self.player.play_voice(self.pitch.process(pcm24))
         self._awaiting_reply = False
         self._last_activity = time.monotonic()
 
@@ -400,7 +416,7 @@ class Assistant:
         self._last_activity = time.monotonic()
         if self.player and self.player.is_speaking() and self.barge_in:
             played = self._played_ms()
-            self.player.clear_voice()
+            self._flush_voice()
             if self.provider and hasattr(self.provider, "truncate"):
                 asyncio.create_task(self.provider.truncate(played))
             log.info("barge-in")
@@ -412,7 +428,7 @@ class Assistant:
 
     def on_interrupted(self) -> None:
         if self.player:
-            self.player.clear_voice()
+            self._flush_voice()
         self._last_activity = time.monotonic()
 
     def on_user_transcript(self, text: str) -> None:
@@ -455,7 +471,6 @@ class Assistant:
             await asyncio.sleep(0.05)
             p = self.player
             speaking = bool(p and p.is_speaking())
-            self.leds.voice_level = p.voice_level if p else 0.0
             self.leds.mic_level = self.mic.level if self.mic else 0.0
             if self.state == CONVERSING:
                 if speaking:

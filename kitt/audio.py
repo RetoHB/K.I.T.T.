@@ -8,6 +8,7 @@ and resample in-process with soxr.
 from __future__ import annotations
 
 import asyncio
+import collections
 import logging
 import threading
 import time
@@ -18,6 +19,7 @@ import numpy as np
 
 log = logging.getLogger("audio")
 
+VU_SLICE = 100  # samples per VU update, same as v1 (≈4 ms)
 MIC_RATE = 16000
 MIC_BLOCK = 1280  # 80 ms – exactly one openWakeWord frame
 OUT_RATE = 24000
@@ -161,6 +163,10 @@ class Player:
         self.voice_played_total = 0  # samples ever played on the voice channel
         self.voice_level = 0.0
         self.last_voice_time = 0.0
+        # VU meter feed: (monotonic time when audible, RMS) per 100-sample slice, like v1
+        self.vu: collections.deque = collections.deque(maxlen=4000)
+        self.output_latency = 0.03
+        self._last_vu = 0.0
         self._stream = None
         self._out_rate = OUT_RATE
         self._resample = None
@@ -186,7 +192,11 @@ class Player:
                 callback=self._callback, latency="low",
             )
         self._stream.start()
-        log.info("speaker started (%s)", self._stream.device)
+        try:
+            self.output_latency = float(self._stream.latency)
+        except Exception:
+            pass
+        log.info("speaker started (%s, latency %.0f ms)", self._stream.device, self.output_latency * 1000)
 
     def stop(self) -> None:
         if self._stream:
@@ -204,6 +214,7 @@ class Player:
             self._fx += pcm24
 
     def clear_voice(self) -> None:
+        self.vu.clear()
         with self._lock:
             dropped = len(self._voice) // 2
             self._voice.clear()
@@ -245,14 +256,44 @@ class Player:
             va = np.frombuffer(v, np.int16).astype(np.float32)
             out[: len(va)] += va
             self.voice_level = float(np.sqrt(np.mean((va / 32768.0) ** 2)))
-            self.last_voice_time = time.monotonic()
+            now = time.monotonic()
+            self.last_voice_time = now
+            # per-slice RMS with the time it will actually be heard (v1 used 100-sample chunks)
+            t0 = now + self.output_latency
+            for i in range(0, len(va), VU_SLICE):
+                sl = va[i:i + VU_SLICE] / 32768.0
+                self.vu.append((t0 + i / OUT_RATE, float(np.sqrt(np.mean(sl * sl)))))
         else:
             self.voice_level = 0.0
         if f:
             fa = np.frombuffer(f, np.int16).astype(np.float32)
             out[: len(fa)] += fa
-        gain = (max(0, min(100, self.volume)) / 100.0) ** 2  # perceptual curve
-        return np.clip(out * gain, -32768, 32767).astype(np.int16)
+        return self._apply_volume(out)
+
+    def _apply_volume(self, x: np.ndarray) -> np.ndarray:
+        """0..100 = normal range (perceptual curve); 100..200 = boost up to +12 dB with a soft
+        limiter, so small USB speakers can be driven louder without harsh clipping."""
+        vol = max(0, min(200, self.volume))
+        if vol <= 100:
+            return np.clip(x * (vol / 100.0) ** 2, -32768, 32767).astype(np.int16)
+        gain = 10 ** ((vol - 100) / 100.0 * 12 / 20)  # 100 -> 1.0, 200 -> 4.0 (+12 dB)
+        y = x * gain / 32768.0
+        knee = 0.6
+        over = np.abs(y) > knee
+        y[over] = np.sign(y[over]) * (knee + (1 - knee) * np.tanh((np.abs(y[over]) - knee) / (1 - knee)))
+        return (y * 32767).astype(np.int16)
+
+    def vu_level(self, now: float) -> float | None:
+        """RMS of the slice being heard right now; None if nothing is playing."""
+        level = None
+        while self.vu and self.vu[0][0] <= now:
+            level = self.vu.popleft()[1]
+        if level is not None:
+            self._last_vu = level
+            return level
+        if self.vu and self.vu[0][0] - now < 0.02:  # between two slices: hold
+            return self._last_vu
+        return None
 
     def _callback(self, outdata, frames, t, status) -> None:
         if self._resample is None:
@@ -264,6 +305,53 @@ class Player:
             self._rs_buf = np.concatenate((self._rs_buf, self._resample(self._mix(need))))
         outdata[:, 0] = self._rs_buf[:frames]
         self._rs_buf = self._rs_buf[frames:]
+
+
+# ---- voice pitch ----------------------------------------------------------
+class PitchShifter:
+    """Streaming pitch shifter (two crossfaded read heads on a delay line).
+
+    Lowers or raises the pitch of the assistant voice without changing its speed, so
+    playback timing (barge-in truncation, VU meter) stays exact. Cheap enough for a Pi.
+    Negative semitones = deeper voice.
+    """
+
+    def __init__(self, semitones: float, rate: int = OUT_RATE, window_ms: float = 45.0):
+        self.ratio = 2 ** (semitones / 12.0)
+        self.w = int(rate * window_ms / 1000)
+        self.reset()
+
+    @property
+    def active(self) -> bool:
+        return abs(self.ratio - 1.0) > 1e-3
+
+    def reset(self) -> None:
+        self.hist = np.zeros(self.w + 4, np.float32)  # past input samples
+        self.phase = 0.0
+
+    def process(self, pcm: bytes) -> bytes:
+        if not self.active or not pcm:
+            return pcm
+        x = np.frombuffer(pcm, np.int16).astype(np.float32)
+        n = len(x)
+        buf = np.concatenate((self.hist, x))
+        base = len(self.hist)  # index of x[0] in buf
+        # the delay of each head changes by (1 - ratio) samples per output sample
+        step = (1.0 - self.ratio) / self.w
+        ph = (self.phase + step * np.arange(n)) % 1.0
+        self.phase = float((self.phase + step * n) % 1.0)
+        out = np.zeros(n, np.float32)
+        idx = np.arange(n) + base
+        for off in (0.0, 0.5):
+            p = (ph + off) % 1.0
+            delay = p * self.w + 2.0
+            pos = idx - delay
+            i0 = np.floor(pos).astype(np.int64)
+            frac = pos - i0
+            sample = buf[i0] * (1 - frac) + buf[i0 + 1] * frac
+            out += sample * np.sin(np.pi * p) ** 2  # the two heads' gains sum to 1
+        self.hist = buf[-(self.w + 4):]
+        return np.clip(out, -32768, 32767).astype(np.int16).tobytes()
 
 
 # ---- sound effects ------------------------------------------------------

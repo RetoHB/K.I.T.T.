@@ -55,6 +55,7 @@ function bindConfig() {
   $$("input[name=provider]").forEach(r => r.checked = r.value === CFG.provider);
   $$(".keystate").forEach(s => { const set = CFG[s.dataset.key].api_key_set; s.textContent = set ? "saved" : "missing"; s.className = "keystate " + (set ? "set" : "unset"); });
   showProvider(); $("#thrVal").textContent = CFG.wakeword.threshold; $("#volVal").textContent = CFG.audio.volume;
+  $("#pitchVal").textContent = CFG.audio.voice_pitch; $("#hwOutVal").textContent = CFG.audio.hw_output_level; $("#hwInVal").textContent = CFG.audio.hw_input_level;
   $("#hsName").textContent = CFG.network.hotspot_ssid; $("#title").textContent = CFG.assistant.name || "Voicebox";
   document.title = (CFG.assistant.name || "Voicebox") + " voicebox";
   renderActions();
@@ -163,6 +164,8 @@ function wire() {
   $$(".save").forEach(b => b.onclick = () => saveConfig().catch(e => toast(e.message)));
   $("#thr").oninput = e => $("#thrVal").textContent = e.target.value;
   $("#vol").oninput = e => $("#volVal").textContent = e.target.value;
+  for (const [id, lbl] of [["#pitch", "#pitchVal"], ["#hwOut", "#hwOutVal"], ["#hwIn", "#hwInVal"]])
+    $(id).oninput = e => $(lbl).textContent = e.target.value;
   $("#vol").onchange = () => saveConfig();
   $("#btnTalk").onclick = () => api("/api/talk", {});
   $("#btnStop").onclick = () => api("/api/stop", {});

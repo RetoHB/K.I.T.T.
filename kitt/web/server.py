@@ -158,6 +158,8 @@ class WebUI:
             what.add("audio")
         if old_ww != self.cfg["wakeword"]:
             what.add("wakeword")
+        if any(old_audio.get(k) != self.cfg["audio"].get(k) for k in ("hw_output_level", "hw_input_level")):
+            what.add("levels")
         await self.a.reload(what)
         return web.json_response({"ok": True, "changed": True})
 
