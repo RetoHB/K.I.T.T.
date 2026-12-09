@@ -79,6 +79,7 @@ function showProvider() {
   const p = $("input[name=provider]:checked")?.value || CFG.provider;
   $("#prov-openai").classList.toggle("hidden", p !== "openai");
   $("#prov-gemini").classList.toggle("hidden", p !== "gemini");
+  $("#prov-elevenlabs").classList.toggle("hidden", p !== "elevenlabs");
 }
 
 /* ---------- actions editor ---------- */
@@ -140,7 +141,7 @@ async function refreshStatus() {
     STATUS = await api("/api/status"); setState(STATUS.state); $("#ver").textContent = "v" + STATUS.version;
     $("#setupBanner").classList.toggle("hidden", !STATUS.setup_mode);
     const prov = CFG.provider, items = [
-      [CFG[prov].api_key_set, `${prov === "openai" ? "OpenAI" : "Gemini"} API key ${CFG[prov].api_key_set ? "saved" : "missing → AI & Voice tab"}`],
+      [CFG[prov].api_key_set, `${{ openai: "OpenAI", gemini: "Gemini", elevenlabs: "ElevenLabs" }[prov]} API key ${CFG[prov].api_key_set ? "saved" : "missing → AI & Voice tab"}`],
       [STATUS.audio_ok, STATUS.audio_ok ? "Microphone and speaker ready" : "Audio device problem → see Log"],
       [!!STATUS.wakeword, STATUS.wakeword ? `Wake word “${STATUS.wakeword.replaceAll("_", " ")}” active` : "Wake word not loaded: " + STATUS.wakeword_error],
       [STATUS.leds_present, STATUS.leds_present ? "Voicebox LEDs connected" : "Voicebox LEDs not found (virtual display only)"],

@@ -386,7 +386,7 @@ class Assistant:
         p = create_provider(self.cfg, self.tools, Sink())
         try:
             await p.connect("You are a connection test.")
-            return True, f"Connected to {self.cfg['provider']} ({self.cfg[self.cfg['provider']]['model']})."
+            return True, f"Connected to {self.cfg['provider']} ({self.cfg[self.cfg['provider']].get('model')})."
         except Exception as e:
             return False, str(e)
         finally:

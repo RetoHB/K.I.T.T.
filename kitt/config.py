@@ -39,11 +39,12 @@ CONFIG_VERSION = 2
 SECRET_KEYS = {
     ("openai", "api_key"),
     ("gemini", "api_key"),
+    ("elevenlabs", "api_key"),
 }
 
 DEFAULTS: dict[str, Any] = {
     "config_version": CONFIG_VERSION,
-    "provider": "openai",  # "openai" | "gemini"
+    "provider": "openai",  # "openai" | "gemini" | "elevenlabs"
     "openai": {
         "api_key": "",
         "model": "gpt-realtime-2.1",
@@ -53,6 +54,13 @@ DEFAULTS: dict[str, Any] = {
         "transcription_model": "gpt-4o-mini-transcribe",
         "noise_reduction": "far_field",  # near_field | far_field | off
         "web_search_model": "gpt-5-mini",  # used by the web_search tool via the Responses API ("" = off)
+    },
+    "elevenlabs": {
+        "api_key": "",
+        "voice_id": "",  # your designed / cloned voice (My Voices → copy voice ID)
+        "model": "eleven_realtime_v1_mini",  # or eleven_realtime_v1_max
+        "vad_eagerness": "auto",
+        "host": "api.elevenlabs.io",
     },
     "gemini": {
         "api_key": "",

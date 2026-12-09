@@ -55,29 +55,33 @@ class OpenAIRealtime(Provider):
             session["reasoning"] = {"effort": c["reasoning_effort"]}
         return session
 
-    async def connect(self, instructions: str) -> None:
+    label = "OpenAI"
+
+    async def _open_socket(self, session: dict):
         from websockets.asyncio.client import connect
 
+        return await connect(URL.format(model=self.c["model"]),
+                             additional_headers={"Authorization": f"Bearer {self.c['api_key']}"},
+                             max_size=None, ping_interval=20, open_timeout=10)
+
+    async def connect(self, instructions: str) -> None:
         if not self.c.get("api_key"):
-            raise RuntimeError("No OpenAI API key configured – open the web interface to add one.")
+            raise RuntimeError(f"No {self.label} API key configured – open the web interface to add one.")
         self._ready.clear()
         self._error = None
-        self.ws = await asyncio.wait_for(
-            connect(URL.format(model=self.c["model"]),
-                    additional_headers={"Authorization": f"Bearer {self.c['api_key']}"},
-                    max_size=None, ping_interval=20, open_timeout=10),
-            timeout=12,
-        )
+        session = self.session_config(instructions)
+        self.ws = await asyncio.wait_for(self._open_socket(session), timeout=15)
         self._reader = asyncio.create_task(self._read())
-        await self._send({"type": "session.update", "session": self.session_config(instructions)})
+        await self._send({"type": "session.update", "session": session})
         try:
             await asyncio.wait_for(self._ready.wait(), timeout=10)
         except asyncio.TimeoutError:
-            raise RuntimeError(self._error or "OpenAI did not confirm the session")
+            raise RuntimeError(self._error or f"{self.label} did not confirm the session")
         if self._error:
             raise RuntimeError(self._error)
         self.connected = True
-        log.info("session ready (%s, voice %s)", self.c["model"], self.c["voice"])
+        log.info("session ready (%s, %s, voice %s)", self.label, session.get("model"),
+                 session["audio"]["output"].get("voice"))
 
     async def send_audio(self, pcm: bytes) -> None:
         await self._send({"type": "input_audio_buffer.append", "audio": base64.b64encode(pcm).decode()})

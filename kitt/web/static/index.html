@@ -73,6 +73,7 @@
         <div class="seg" id="provSeg">
           <label><input type="radio" name="provider" value="openai"> OpenAI Realtime</label>
           <label><input type="radio" name="provider" value="gemini"> Google Gemini Live</label>
+          <label><input type="radio" name="provider" value="elevenlabs"> ElevenLabs (own voice)</label>
         </div>
         <div id="prov-openai" class="provbox">
           <label>API key <span class="keystate" data-key="openai"></span><input type="password" data-cfg="openai.api_key" placeholder="sk-… (leave empty to keep)"></label>
@@ -89,6 +90,19 @@
             <label>Web search model<input data-cfg="openai.web_search_model" placeholder="empty = off"></label>
           </div>
           <datalist id="openaiModels"></datalist>
+        </div>
+        <div id="prov-elevenlabs" class="provbox">
+          <label>API key <span class="keystate" data-key="elevenlabs"></span><input type="password" data-cfg="elevenlabs.api_key" placeholder="sk_… (leave empty to keep)"></label>
+          <p class="hint">elevenlabs.io → Developers → API Keys. Give the key access to ElevenAgents / Conversational AI.</p>
+          <div class="grid3">
+            <label>Voice ID<input data-cfg="elevenlabs.voice_id" placeholder="from My Voices → ⋯ → Copy voice ID"></label>
+            <label>Model<select data-cfg="elevenlabs.model">
+              <option value="eleven_realtime_v1_mini">Realtime Mini (fast, cheaper)</option>
+              <option value="eleven_realtime_v1_max">Realtime Max (smarter tools)</option></select></label>
+            <label>Turn-taking eagerness<select data-cfg="elevenlabs.vad_eagerness">
+              <option>auto</option><option>low</option><option>medium</option><option>high</option></select></label>
+          </div>
+          <p class="hint">Web search isn't available with ElevenLabs. A designed voice usually sounds best with voice pitch 0.</p>
         </div>
         <div id="prov-gemini" class="provbox">
           <label>API key <span class="keystate" data-key="gemini"></span><input type="password" data-cfg="gemini.api_key" placeholder="AIza… (leave empty to keep)"></label>

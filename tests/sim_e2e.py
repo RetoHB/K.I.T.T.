@@ -34,7 +34,7 @@ import kitt.assistant as A  # noqa: E402
 from kitt import audio  # noqa: E402
 from kitt.config import Config  # noqa: E402
 from kitt.events import EventBus, setup_logging  # noqa: E402
-from kitt.providers import gemini_live, openai_realtime  # noqa: E402
+from kitt.providers import elevenlabs_realtime, gemini_live, openai_realtime  # noqa: E402
 from mock_servers import MockGemini, MockOpenAI  # noqa: E402
 
 WAKE_AUDIO: np.ndarray | None = None
@@ -166,6 +166,60 @@ async def scenario_gemini():
     mock.server.close()
 
 
+async def scenario_elevenlabs():
+    from aiohttp import web
+    minted = {}
+
+    async def mint(req):
+        minted["key"] = req.headers.get("xi-api-key")
+        minted["session"] = (await req.json())["session"]
+        return web.json_response({"value": "ek_test", "expires_at": 0})
+
+    mock = await MockOpenAI().start()
+    app = web.Application(); app.router.add_post("/v1/convai/realtime/client_secrets", mint)
+    runner = web.AppRunner(app); await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0); await site.start()
+    http_port = site._server.sockets[0].getsockname()[1]
+
+    from websockets.asyncio.client import connect as real_connect
+    seen = {}
+    async def fake_open(self, session):
+        secret = await self._mint_secret(session)
+        seen["auth"] = secret
+        return await real_connect(f"ws://127.0.0.1:{mock.port}/v1/convai/realtime", max_size=None)
+    elevenlabs_realtime.ElevenLabsRealtime._open_socket = fake_open
+    orig_mint = elevenlabs_realtime.ElevenLabsRealtime._mint_secret
+    async def mint_http(self, session):
+        self.c = dict(self.c, host=f"127.0.0.1:{http_port}")
+        import aiohttp as _a
+        async with _a.ClientSession() as s:
+            async with s.post(f"http://127.0.0.1:{http_port}/v1/convai/realtime/client_secrets",
+                              json={"session": session}, headers={"xi-api-key": self.c["api_key"]}) as r:
+                return (await r.json())["value"]
+    elevenlabs_realtime.ElevenLabsRealtime._mint_secret = mint_http
+
+    cfg = Config()
+    cfg.update({"provider": "elevenlabs", "elevenlabs": {"api_key": "sk_xi", "voice_id": "VoIcE123"},
+                "audio": {"barge_in": "off", "echo_cancel": False},
+                "assistant": {"followup_timeout": 2, "greeting": False}})
+    a = A.Assistant(cfg, EventBus())
+    await a.start()
+    assert await a.wake(), a.last_error
+    assert minted["key"] == "sk_xi" and seen["auth"] == "ek_test"
+    sess = next(e for e in mock.received if e["type"] == "session.update")["session"]
+    assert sess["audio"]["output"]["voice"] == "VoIcE123" and sess["model"] == "eleven_realtime_v1_mini"
+    assert not any(t["name"] == "web_search" for t in sess["tools"])
+    print("  ✓ secret minted with xi-api-key, voice %s, model %s" % (sess["audio"]["output"]["voice"], sess["model"]))
+    await wait_for(lambda: len(a.tools.timers) == 1, 6, "tool call")
+    await wait_for(lambda: FakePlayer.played_bytes > 24000, 6, "audio")
+    print("  ✓ tool call + audio playback")
+    await wait_for(lambda: a.state == A.SLEEPING, 10, "sleep")
+    for t in list(a.tools.timers.values()):
+        t[0].cancel()
+    await a.stop(); mock.server.close(); await runner.cleanup()
+    elevenlabs_realtime.ElevenLabsRealtime._mint_secret = orig_mint
+
+
 def load_wav(path: str) -> np.ndarray:
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ar", "16000", "-ac", "1", "-f", "s16le", "-"],
                          capture_output=True, check=True).stdout
@@ -187,6 +241,9 @@ async def main():
     FakePlayer.played_bytes = 0
     print("Gemini:")
     await scenario_gemini()
+    FakePlayer.played_bytes = 0
+    print("ElevenLabs:")
+    await scenario_elevenlabs()
     print("ALL SCENARIOS PASSED")
 
 
