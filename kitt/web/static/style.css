@@ -72,6 +72,8 @@ meter::-moz-meter-bar { background: var(--red); }
 @media (max-width: 800px) { .action { grid-template-columns: 1fr; } }
 .nets { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .nets button { font-size: 13px; }
+.savedrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.savedrow .ssid { flex: 1; } .savedrow label { margin: 0; }
 .logs { background: #070709; border: 1px solid var(--line); border-radius: 8px; padding: 10px; height: 340px; overflow: auto;
   font-size: 12px; white-space: pre-wrap; }
 .changes { color: var(--muted); font-size: 13px; margin: 0 0 10px; padding-left: 18px; }

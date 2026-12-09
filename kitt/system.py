@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import shutil
 from pathlib import Path
 
@@ -95,6 +96,10 @@ async def wifi_status() -> dict:
     hotspot = any(a[0] == HOTSPOT_CON for a in active)
     wifi = next((a[0] for a in active if len(a) > 1 and "wireless" in a[1] and a[0] != HOTSPOT_CON), None)
     eth = next((a[0] for a in active if len(a) > 1 and "ethernet" in a[1]), None)
+    if wifi:  # show the network name, not the profile name (e.g. "preconfigured")
+        rc3, ssid = await run("nmcli", "-g", "802-11-wireless.ssid", "connection", "show", wifi, timeout=5)
+        if rc3 == 0 and ssid.strip():
+            wifi = ssid.strip()
     rc2, ip = await run("hostname", "-I", timeout=3)
     return {"available": rc == 0, "hotspot": hotspot, "wifi": wifi, "ethernet": eth,
             "ip": ip.split()[0] if rc2 == 0 and ip else ""}
@@ -123,6 +128,63 @@ async def wifi_connect(ssid: str, password: str) -> tuple[bool, str]:
     rc, out = await run(*cmd, timeout=45, sudo=True)
     if rc != 0:
         log.warning("wifi connect failed: %s", out)
+    return rc == 0, out
+
+
+UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
+
+
+async def wifi_saved() -> list[dict]:
+    """Saved Wi-Fi profiles (without the setup hotspot), highest priority first."""
+    rc, out = await run("nmcli", "-t", "-f", "NAME,UUID,TYPE,AUTOCONNECT-PRIORITY,ACTIVE",
+                        "connection", "show", timeout=8)
+    nets = []
+    for line in out.splitlines() if rc == 0 else []:
+        f = _split(line)
+        if len(f) < 5 or "wireless" not in f[2] or f[0] == HOTSPOT_CON:
+            continue
+        rc2, ssid = await run("nmcli", "-g", "802-11-wireless.ssid", "connection", "show", f[1], timeout=5)
+        nets.append({"name": f[0], "uuid": f[1], "ssid": ssid.strip() if rc2 == 0 and ssid.strip() else f[0],
+                     "priority": int(f[3]) if f[3].lstrip("-").isdigit() else 0, "active": f[4] == "yes"})
+    return sorted(nets, key=lambda n: (-n["priority"], n["ssid"].lower()))
+
+
+async def wifi_add(ssid: str, password: str, priority: int = 0, hidden: bool = False) -> tuple[bool, str]:
+    """Save a network without connecting (works when it's out of range). Updates it if already saved."""
+    ssid = ssid.strip()
+    if not ssid:
+        return False, "SSID missing"
+    if password and len(password) < 8:
+        return False, "Wi-Fi passwords have at least 8 characters"
+    existing = next((n for n in await wifi_saved() if n["ssid"] == ssid), None)
+    sec = (["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password] if password else [])
+    props = ["connection.autoconnect", "yes", "connection.autoconnect-priority", str(int(priority)),
+             "802-11-wireless.hidden", "yes" if hidden else "no"]
+    if existing:
+        rc, out = await run("nmcli", "connection", "modify", existing["uuid"], *props, *sec, timeout=15, sudo=True)
+    else:
+        rc, out = await run("nmcli", "connection", "add", "type", "wifi", "con-name", ssid, "ssid", ssid,
+                            *props, *sec, timeout=15, sudo=True)
+    if rc != 0:
+        log.warning("saving wifi failed: %s", out)
+    return rc == 0, out
+
+
+async def wifi_set_priority(uuid: str, priority: int) -> tuple[bool, str]:
+    if not UUID_RE.match(uuid):
+        return False, "invalid id"
+    rc, out = await run("nmcli", "connection", "modify", uuid, "connection.autoconnect-priority",
+                        str(int(priority)), timeout=10, sudo=True)
+    return rc == 0, out
+
+
+async def wifi_delete(uuid: str) -> tuple[bool, str]:
+    if not UUID_RE.match(uuid):
+        return False, "invalid id"
+    net = next((n for n in await wifi_saved() if n["uuid"] == uuid), None)
+    if net and net["active"]:
+        return False, "This network is in use right now – connect to another one first."
+    rc, out = await run("nmcli", "connection", "delete", uuid, timeout=10, sudo=True)
     return rc == 0, out
 
 

@@ -192,6 +192,10 @@ function wire() {
     if (r.ok) { OPTS = await api("/api/options"); fillSelect($("#wwModel"), OPTS.wakewords); $("#wwModel").value = r.model; }
   };
   $("#btnScan").onclick = () => loadWifi(true);
+  $("#btnAddNet").onclick = async () => {
+    const r = await api("/api/wifi/saved", { ssid: $("#aSsid").value, password: $("#aPw").value, priority: Number($("#aPrio").value), hidden: $("#aHidden").checked });
+    toast(r.ok ? "Network saved" : "Failed: " + r.message, 5000); if (r.ok) { $("#aSsid").value = ""; $("#aPw").value = ""; } loadSaved();
+  };
   $("#btnConnect").onclick = async () => {
     toast("Connecting… (the page may become unreachable if the network changes)", 6000);
     const r = await api("/api/wifi/connect", { ssid: $("#wSsid").value, password: $("#wPw").value });
@@ -242,7 +246,25 @@ async function loadWifi(scan) {
   $("#wifiState").textContent = !w.available ? "NetworkManager not available on this system." :
     w.hotspot ? "Setup hotspot is active." : w.wifi ? `Connected to “${w.wifi}” (${w.ip})` : w.ethernet ? `Wired network (${w.ip})` : "Not connected";
   const box = $("#nets"); box.innerHTML = "";
+  loadSaved();
   (w.networks || []).forEach(n => { const b = document.createElement("button"); b.textContent = `${n.in_use ? "● " : ""}${n.ssid} ${n.signal}%${n.secure ? " 🔒" : ""}`; b.onclick = () => { $("#wSsid").value = n.ssid; $("#wPw").focus(); }; box.appendChild(b); });
+}
+
+async function loadSaved() {
+  const r = await api("/api/wifi/saved"); const box = $("#savedNets"); box.innerHTML = "";
+  if (!r.networks.length) { box.innerHTML = '<p class="muted">No saved networks found.</p>'; return; }
+  r.networks.forEach(n => {
+    const row = document.createElement("div"); row.className = "savedrow";
+    row.innerHTML = `<span class="ssid"></span><label class="chk">priority <input type="number" min="-100" max="100" style="width:80px"></label>
+      <button class="small" data-act="prio">set</button><button class="small" data-act="del">delete</button>`;
+    $(".ssid", row).textContent = (n.active ? "● " : "") + n.ssid + (n.active ? " (connected)" : "");
+    const inp = $("input", row); inp.value = n.priority;
+    $('[data-act="prio"]', row).onclick = async () => { const x = await api(`/api/wifi/saved/${n.uuid}/priority`, { priority: Number(inp.value) }); toast(x.ok ? "Priority saved" : x.message); loadSaved(); };
+    $('[data-act="del"]', row).onclick = async () => {
+      if (!confirm(`Forget the network “${n.ssid}”?`)) return;
+      const x = await api(`/api/wifi/saved/${n.uuid}`, undefined, "DELETE"); toast(x.ok ? "Deleted" : x.message, 4000); loadSaved(); };
+    box.appendChild(row);
+  });
 }
 
 async function start() {

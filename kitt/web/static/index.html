@@ -239,6 +239,18 @@
           <label>Password<input id="wPw" type="password"></label>
         </div>
         <button class="primary" id="btnConnect">Connect</button>
+        <h4>Saved networks</h4>
+        <p class="hint">The device joins whichever saved network is in range; with several in range, the higher priority wins.</p>
+        <div id="savedNets" class="saved"></div>
+        <h4>Add a network (also when it's out of range)</h4>
+        <div class="grid3">
+          <label>Network (SSID)<input id="aSsid"></label>
+          <label>Password<input id="aPw" type="password" placeholder="empty for open networks"></label>
+          <label>Priority<input id="aPrio" type="number" value="0" min="-100" max="100"></label>
+          <label class="chk"><input type="checkbox" id="aHidden"> Hidden network</label>
+        </div>
+        <button id="btnAddNet">Save network</button>
+        <h4>Setup hotspot</h4>
         <p class="hint">If the device can't reach a known network after boot, it opens the hotspot <b id="hsName"></b>. Join it and open http://10.42.0.1</p>
         <div class="grid3">
           <label>Setup hotspot name<input data-cfg="network.hotspot_ssid"></label>

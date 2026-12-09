@@ -64,6 +64,10 @@ class WebUI:
         r.add_post("/api/wakeword/upload", self.upload_wakeword)
         r.add_get("/api/wifi", self.wifi)
         r.add_post("/api/wifi/connect", self.wifi_connect)
+        r.add_get("/api/wifi/saved", self.wifi_saved)
+        r.add_post("/api/wifi/saved", self.wifi_add)
+        r.add_post("/api/wifi/saved/{uuid}/priority", self.wifi_priority)
+        r.add_delete("/api/wifi/saved/{uuid}", self.wifi_delete)
         r.add_get("/api/logs", self.logs)
         r.add_post("/api/system/{action}", self.system_action)
         r.add_get("/api/update/status", self.update_status)
@@ -238,6 +242,24 @@ class WebUI:
     async def wifi_connect(self, request):
         d = await request.json()
         ok, msg = await system.wifi_connect(d.get("ssid", ""), d.get("password", ""))
+        return web.json_response({"ok": ok, "message": msg})
+
+    async def wifi_saved(self, request):
+        return web.json_response({"networks": await system.wifi_saved()})
+
+    async def wifi_add(self, request):
+        d = await request.json()
+        ok, msg = await system.wifi_add(d.get("ssid", ""), d.get("password", ""),
+                                        int(d.get("priority") or 0), bool(d.get("hidden")))
+        return web.json_response({"ok": ok, "message": msg})
+
+    async def wifi_priority(self, request):
+        d = await request.json()
+        ok, msg = await system.wifi_set_priority(request.match_info["uuid"], int(d.get("priority") or 0))
+        return web.json_response({"ok": ok, "message": msg})
+
+    async def wifi_delete(self, request):
+        ok, msg = await system.wifi_delete(request.match_info["uuid"])
         return web.json_response({"ok": ok, "message": msg})
 
     async def logs(self, request):
