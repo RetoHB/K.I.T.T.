@@ -105,7 +105,9 @@ class Tools:
                   "Call when the user says goodbye, thanks you to finish, or asks you to stop listening. "
                   "Say only the short farewell from your instructions first (e.g. 'Ok, bye.'); "
                   "the device then goes back to sleep.", {}, self.end_conversation)
-        if self.cfg["provider"] == "openai" and self.cfg["openai"].get("web_search_model"):
+        # web search runs through the OpenAI key, also when ElevenLabs runs the conversation
+        oc = self.cfg["openai"]
+        if self.cfg["provider"] in ("openai", "elevenlabs") and oc.get("api_key") and oc.get("web_search_model"):
             self._add("web_search", "Search the web for current information (news, sports results, opening hours, "
                       "prices, anything after your knowledge cutoff). Returns a short answer with facts.",
                       {"properties": {"query": {"type": "string"}}, "required": ["query"]}, self.web_search)

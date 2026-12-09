@@ -208,7 +208,11 @@ async def scenario_elevenlabs():
     assert minted["key"] == "sk_xi" and seen["auth"] == "ek_test"
     sess = next(e for e in mock.received if e["type"] == "session.update")["session"]
     assert sess["audio"]["output"]["voice"] == "VoIcE123" and sess["model"] == "eleven_realtime_v1_mini"
-    assert not any(t["name"] == "web_search" for t in sess["tools"])
+    assert cfg["openai"]["api_key"]  # stored by the OpenAI scenarios
+    assert any(t["name"] == "web_search" for t in sess["tools"])
+    cfg.data["openai"]["api_key"] = ""; a.tools.reload()
+    assert not any(d["name"] == "web_search" for d in a.tools.definitions())
+    print("  ✓ web_search offered with an OpenAI key, hidden without")
     print("  ✓ secret minted with xi-api-key, voice %s, model %s" % (sess["audio"]["output"]["voice"], sess["model"]))
     await wait_for(lambda: len(a.tools.timers) == 1, 6, "tool call")
     await wait_for(lambda: FakePlayer.played_bytes > 24000, 6, "audio")
