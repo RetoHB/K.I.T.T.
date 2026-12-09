@@ -252,8 +252,6 @@ class Assistant:
         parts = [a["persona"].strip(), "", "# How to talk",
                  f"- This is a live spoken conversation through a speaker. {length_rule} and natural, "
                  "unless the user explicitly asks for detail, a story or an explanation.",
-                 (f"- If you are asked who or what you are, answer with this exact phrase: \"{a['self_intro'].strip()}\" "
-                  "Do not repeat it too often.") if a.get("self_intro", "").strip() else "",
                  "- Never use markdown, lists, emojis or URLs. Say numbers, times and units the way people speak.",
                  "- If you did not understand something, ask briefly. If the user interrupts you, stop and listen.",
                  f"- {lang_rule}",
@@ -273,6 +271,14 @@ class Assistant:
             name = a.get("name", "KITT")
             for t in recent:
                 parts.append(f"{'User' if t['role'] == 'user' else name}: {t['text']}")
+        # Rules placed last so they win over anything said in the earlier conversation
+        # (settings may have changed since then).
+        final = []
+        if a.get("self_intro", "").strip():
+            final.append(f"- If you are asked who or what you are, answer with exactly this phrase: "
+                         f"\"{a['self_intro'].strip()}\"")
+        final.append(f"- When the conversation ends, say only \"{farewell}\".")
+        parts += ["", "# Current settings (these override anything in the earlier conversation)"] + final
         return "\n".join(p for p in parts if p is not None)
 
     async def wake(self, silent: bool = False) -> bool:
