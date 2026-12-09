@@ -34,7 +34,9 @@ class ElevenLabsRealtime(OpenAIRealtime):
         c = self.c
         if not c.get("voice_id"):
             raise RuntimeError("No ElevenLabs voice ID configured – add it under AI & Voice.")
-        turn = {"type": "semantic_vad", "eagerness": c.get("vad_eagerness") or "auto",
+        # ElevenLabs accepts only low | medium | high (no "auto")
+        eagerness = c.get("vad_eagerness") if c.get("vad_eagerness") in ("low", "medium", "high") else "medium"
+        turn = {"type": "semantic_vad", "eagerness": eagerness,
                 "create_response": True, "interrupt_response": True}
         return {
             "type": "realtime",

@@ -59,7 +59,7 @@ DEFAULTS: dict[str, Any] = {
         "api_key": "",
         "voice_id": "",  # your designed / cloned voice (My Voices → copy voice ID)
         "model": "eleven_realtime_v1_mini",  # or eleven_realtime_v1_max
-        "vad_eagerness": "auto",
+        "vad_eagerness": "medium",  # low | medium | high
         "host": "api.elevenlabs.io",
     },
     "gemini": {
