@@ -193,6 +193,8 @@ function wire() {
   };
   $("#btnScan").onclick = () => loadWifi(true);
   $("#btnAddNet").onclick = async () => {
+    if (!$("#aSsid").value.trim()) return toast("Enter the network name (SSID)");
+    toast("Saving…");
     const r = await api("/api/wifi/saved", { ssid: $("#aSsid").value, password: $("#aPw").value, priority: Number($("#aPrio").value), hidden: $("#aHidden").checked });
     toast(r.ok ? "Network saved" : "Failed: " + r.message, 5000); if (r.ok) { $("#aSsid").value = ""; $("#aPw").value = ""; } loadSaved();
   };
@@ -251,7 +253,10 @@ async function loadWifi(scan) {
 }
 
 async function loadSaved() {
-  const r = await api("/api/wifi/saved"); const box = $("#savedNets"); box.innerHTML = "";
+  const box = $("#savedNets"); let r;
+  try { r = await api("/api/wifi/saved"); }
+  catch (e) { box.innerHTML = '<p class="err"></p>'; $(".err", box).textContent = "Could not load saved networks: " + e.message; return; }
+  box.innerHTML = "";
   if (!r.networks.length) { box.innerHTML = '<p class="muted">No saved networks found.</p>'; return; }
   r.networks.forEach(n => {
     const row = document.createElement("div"); row.className = "savedrow";

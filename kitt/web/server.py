@@ -90,7 +90,11 @@ class WebUI:
     @web.middleware
     async def auth_mw(self, request: web.Request, handler):
         path = request.path
-        if path in PUBLIC or path.startswith("/static/"):
+        if path.startswith("/static/"):
+            resp = await handler(request)
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp
+        if path in PUBLIC:
             return await handler(request)
         if not self.cfg.has_password:
             return web.json_response({"error": "setup required"}, status=401)
@@ -140,7 +144,13 @@ class WebUI:
 
     # ---- pages / status ------------------------------------------------------
     async def index(self, request):
-        return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+        # Version the script/style URLs with their file times, so a browser never runs an old
+        # app.js against a new page after an update.
+        html = (STATIC / "index.html").read_text()
+        for name in ("app.js", "style.css"):
+            v = int((STATIC / name).stat().st_mtime)
+            html = html.replace(f"/static/{name}\"", f"/static/{name}?v={v}\"")
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
     async def status(self, request):
         return web.json_response({**self.a.status(), "version": __version__})
